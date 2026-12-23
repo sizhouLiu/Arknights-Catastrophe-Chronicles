@@ -44,6 +44,18 @@ Game Jam 版本优先保证完整体验。我们会先完成一张小型地图�
 
 当前仓库正在搭建项目骨架，Godot 工程文件会随着原型开发加入。
 
+## RTS 基础代码
+
+仓库已经包含第一版通用 RTS 底层代码，位于 `scripts/rts/`。
+
+- `grid_map.gd` 提供 XZ 平面网格、建筑占用和 A* 寻路
+- `unit_agent.gd` 提供单位移动组件
+- `building_placement.gd` 提供建筑预览、占地验证和放置
+- `map_editor.gd` 提供运行时地图绘制和布局导出接口
+- `building_definition.gd` 和 `rts_world.gd` 提供资源定义与系统入口
+
+详细接入说明见 [`docs/rts-foundation.md`](docs/rts-foundation.md)。
+
 ## 协作方式
 
 - `main` 分支保持可运行状态
