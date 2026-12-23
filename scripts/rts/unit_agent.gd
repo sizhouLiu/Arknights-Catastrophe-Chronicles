@@ -12,7 +12,8 @@ var _path := PackedVector3Array()
 var _path_index := 0
 
 func _ready() -> void:
-	grid_map = get_node_or_null(grid_map_path) as RTSGridMap
+	if grid_map == null and not grid_map_path.is_empty():
+		grid_map = get_node_or_null(grid_map_path) as RTSGridMap
 
 func move_to(world_position: Vector3) -> void:
 	if not grid_map:
