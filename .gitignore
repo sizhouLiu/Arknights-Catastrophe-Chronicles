@@ -1,5 +1,7 @@
 # Godot 4 generated files
 .godot/
+*.uid
+*.import
 
 # Exported builds
 export/
