@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="RTSBuildingDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/rts/building_definition.gd" id="1"]
+[ext_resource type="Resource" path="res://data/operators/assault.tres" id="assault"]
+[ext_resource type="Resource" path="res://data/operators/tank.tres" id="tank"]
+
+[resource]
+script = ExtResource("1")
+building_id = &"factory"
+display_name = "重工厂"
+footprint = Vector2i(3, 2)
+max_health = 600
+cost = 35
+accent = Color(1, 0.49, 0.19, 1)
+products = [ExtResource("assault"), ExtResource("tank")]

@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="RTSBuildingDefinition" load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/rts/building_definition.gd" id="1"]
+[ext_resource type="Resource" path="res://data/operators/drone.tres" id="drone"]
+
+[resource]
+script = ExtResource("1")
+building_id = &"hangar"
+display_name = "无人机组装站"
+footprint = Vector2i(2, 2)
+max_health = 400
+cost = 25
+accent = Color(0.7, 0.56, 1, 1)
+products = [ExtResource("drone")]

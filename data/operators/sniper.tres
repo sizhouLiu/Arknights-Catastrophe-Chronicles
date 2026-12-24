@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="OperatorTemplate" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/rts/operator_template.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "狙击"
+specialty = "远程物理"
+color = Color(0.3804, 0.8784, 0.9373, 1)
+max_hp = 120
+defense = 3
+resistance = 5
+speed = 4.4
+effect = 0
+power = 29
+reach = 11.0
+interval = 0.75
+cost = 12
+production_seconds = 3.0
+collision_radius = 0.56
+block_count = 0
+can_attack_air = true
+sight_range = 15
+turn_degrees = 660
+windup = 0.12
+splash_radius = 0
+population = 1
+regen_per_second = 1
+armor_penetration = 4
+skill = 4

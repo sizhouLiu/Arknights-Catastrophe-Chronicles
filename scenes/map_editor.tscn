@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource path="res://scenes/main.tscn" type="PackedScene" id="1"]
+
+[node name="LevelEditor" instance=ExtResource("1")]
+start_in_editor = true

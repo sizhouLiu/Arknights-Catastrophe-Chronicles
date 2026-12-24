@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="OperatorTemplate" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/rts/operator_template.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "先锋"
+specialty = "快速采集"
+color = Color(1.0, 0.7176, 0.2392, 1)
+max_hp = 160
+defense = 6
+resistance = 5
+speed = 5.8
+effect = 0
+power = 23
+reach = 2.5
+interval = 0.85
+gather_per_second = 5
+cost = 10
+production_seconds = 3.0
+collision_radius = 0.58
+block_count = 1
+can_attack_air = false
+sight_range = 13
+turn_degrees = 720
+windup = 0.12
+splash_radius = 0
+population = 1
+regen_per_second = 2
+armor_penetration = 0
+skill = 1

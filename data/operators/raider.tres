@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="OperatorTemplate" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/rts/operator_template.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "敌军"
+specialty = "突击"
+color = Color(0.9373, 0.3176, 0.2706, 1)
+max_hp = 235
+defense = 9
+resistance = 15
+speed = 3.8
+effect = 0
+power = 32
+reach = 2.5
+interval = 0.95
+collision_radius = 0.62
+block_count = 1
+can_attack_air = false
+sight_range = 11
+turn_degrees = 540
+windup = 0.16
+splash_radius = 0
+population = 1
+regen_per_second = 2
+armor_penetration = 0
+skill = 0

@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="OperatorTemplate" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/rts/operator_template.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "特种"
+specialty = "远程减速"
+color = Color(1.0, 0.5804, 0.8078, 1)
+max_hp = 120
+defense = 5
+resistance = 10
+speed = 5.2
+effect = 0
+power = 20
+reach = 8.0
+interval = 1.0
+slow_fraction = 0.4
+slow_seconds = 1.5
+cost = 15
+production_seconds = 4.0
+collision_radius = 0.58
+block_count = 0
+can_attack_air = true
+sight_range = 14
+turn_degrees = 720
+windup = 0.12
+splash_radius = 0
+population = 1
+regen_per_second = 1
+armor_penetration = 2
+skill = 7

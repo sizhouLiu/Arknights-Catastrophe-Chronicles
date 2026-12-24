@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="OperatorTemplate" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/rts/operator_template.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "突击车"
+specialty = "快速突击"
+color = Color(0.2, 0.87, 0.8, 1)
+max_hp = 250
+defense = 12
+speed = 7.5
+power = 26
+reach = 6.5
+interval = 0.45
+cost = 22
+production_seconds = 5.0
+chassis = 1
+collision_radius = 0.84
+block_count = 0
+can_attack_air = true
+sight_range = 13
+turn_degrees = 240
+windup = 0.09
+splash_radius = 0
+population = 2
+regen_per_second = 2
+armor_penetration = 3
+skill = 0

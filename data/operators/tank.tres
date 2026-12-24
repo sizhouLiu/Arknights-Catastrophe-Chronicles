@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="OperatorTemplate" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/rts/operator_template.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "坦克"
+specialty = "重炮火力"
+color = Color(0.98, 0.64, 0.19, 1)
+max_hp = 520
+defense = 24
+speed = 2.8
+power = 95
+reach = 10
+interval = 1.9
+cost = 40
+production_seconds = 8.0
+chassis = 2
+collision_radius = 0.98
+block_count = 0
+can_attack_air = false
+sight_range = 12
+turn_degrees = 110
+windup = 0.48
+splash_radius = 3.5
+population = 4
+regen_per_second = 3
+armor_penetration = 14
+skill = 0

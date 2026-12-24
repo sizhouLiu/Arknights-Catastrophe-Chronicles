@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="OperatorTemplate" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/rts/operator_template.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "医疗"
+specialty = "自动治疗"
+color = Color(0.4078, 0.9373, 0.6275, 1)
+max_hp = 120
+defense = 4
+resistance = 15
+speed = 4.2
+effect = 2
+power = 26
+reach = 9.5
+interval = 1.0
+cost = 15
+production_seconds = 4.0
+collision_radius = 0.56
+block_count = 0
+can_attack_air = false
+sight_range = 12
+turn_degrees = 720
+windup = 0.1
+splash_radius = 0
+population = 1
+regen_per_second = 1
+armor_penetration = 0
+skill = 6

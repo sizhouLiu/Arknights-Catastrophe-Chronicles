@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="OperatorTemplate" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/rts/operator_template.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "近卫"
+specialty = "近战输出"
+color = Color(1.0, 0.5373, 0.3294, 1)
+max_hp = 200
+defense = 10
+resistance = 10
+speed = 4.6
+effect = 0
+power = 34
+reach = 2.6
+interval = 0.85
+cost = 12
+production_seconds = 3.0
+collision_radius = 0.63
+block_count = 2
+can_attack_air = false
+sight_range = 11
+turn_degrees = 600
+windup = 0.17
+splash_radius = 0
+population = 1
+regen_per_second = 2
+armor_penetration = 5
+skill = 2
