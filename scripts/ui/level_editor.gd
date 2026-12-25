@@ -239,7 +239,7 @@ func _choose(index: int) -> void:
 func _install(doc: RTSLevel) -> void:
 	layout = doc
 	board.layout = doc
-	filename.text = doc.title if doc.title not in [RTSLevel.DEFAULT, RTSLevel.CLASSIC] else doc.title + " 副本"
+	filename.text = doc.title if doc.title not in RTSLevel.BUILT_INS else doc.title + " 副本"
 	dimensions.select(SIZES.find(doc.size))
 	board.fit()
 	_choose(Tool.SELECT)
@@ -331,7 +331,7 @@ func _open() -> void:
 
 func _save() -> void:
 	var title := filename.text.strip_edges()
-	if not title.is_valid_filename() or title.begins_with(".") or title in [RTSLevel.DEFAULT,RTSLevel.CLASSIC]:
+	if not title.is_valid_filename() or title.begins_with(".") or title in RTSLevel.BUILT_INS:
 		_say("请填写有效的新关卡名，内置地图保留原版",true)
 		return
 	if FileAccess.file_exists(folder.path_join(title+".json")):

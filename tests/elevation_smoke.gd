@@ -1,7 +1,9 @@
 extends "res://tests/map_smoke.gd"
 
 func _run() -> void:
-	change_scene_to_file("res://scenes/main.tscn")
+	var original = load("res://scenes/main.tscn").instantiate()
+	original.level_path = "res://data/maps/灰脊矿区.json"
+	change_scene_to_node(original)
 	await scene_changed
 	game = current_scene
 	await _frames(8)

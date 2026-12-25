@@ -13,6 +13,8 @@ var _bar: ProgressBar
 var _active: RTSFacility
 var _facilities: Array[RTSFacility]
 var _money := 0
+var _lmd := 0
+var _research := 0
 var _free_population := 0
 var vision: RTSVision
 var _skill: Label
@@ -73,7 +75,17 @@ func blast(center: Vector3, radius: float, color: Color) -> void:
 	if not vision or vision.sees(&"player", center):
 		_blasts.append({"center": center, "radius": radius, "color": color, "time": 0.32})
 
+var destinations := PackedVector3Array()
+var destination_time := 0.0
+var destination_color := CYAN
+
+func show_destinations(points: PackedVector3Array, aggressive: bool) -> void:
+	destinations = points
+	destination_time = 0.85
+	destination_color = RED if aggressive else CYAN
+
 func _process(delta: float) -> void:
+	destination_time = maxf(0,destination_time-delta)
 	for i in range(_blasts.size() - 1, -1, -1):
 		_blasts[i].time -= delta
 		if _blasts[i].time <= 0:
@@ -90,6 +102,14 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
+	if destination_time > 0:
+		var tint := Color(destination_color,minf(1.0,destination_time*3.0))
+		for point in destinations:
+			if not _camera.is_position_in_frustum(point):
+				continue
+			var mark := _camera.unproject_position(point)
+			draw_circle(mark,2.0,tint)
+			draw_circle(mark,5.0+12.0*pow(destination_time/0.85,4),tint,false,1.7,true)
 	for fx in _blasts:
 		var ring := PackedVector2Array()
 		for i in 33:
@@ -108,13 +128,14 @@ func _draw() -> void:
 	var occupied: Array[Rect2] = []
 	var actors: Array[RTSCombatUnit] = []
 	for unit: RTSCombatUnit in get_tree().get_nodes_in_group(&"combat_units"):
-		if not unit.is_alive() or not unit.visible:
+		if not unit.is_alive() or not unit.visible or not _camera.is_position_in_frustum(unit.global_position):
 			continue
 		var center := _camera.unproject_position(unit.global_position)
-		occupied.append(Rect2(center - Vector2(14, 22), Vector2(28, 37)))
+		var head := _camera.unproject_position(unit.global_position+Vector3.UP*1.3)
+		occupied.append(Rect2(head-Vector2(14,8),Vector2(28,center.y-head.y+23)))
 		actors.append(unit)
 	for site in _facilities:
-		if not site.visible:
+		if not site.visible or _camera.is_position_behind(site.global_position):
 			continue
 		var top := _camera.unproject_position(site.global_position + Vector3.UP * (1.65 if site.mobile else 2.6))
 		var center := _camera.unproject_position(site.global_position)
@@ -132,8 +153,8 @@ func _draw() -> void:
 			for corner in [Vector2(-1,-1), Vector2(1,-1), Vector2(1,1), Vector2(-1,1), Vector2(-1,-1)]:
 				outline.append(_camera.unproject_position(origin + Vector3(corner.x * extent.x, 0.12, corner.y * extent.y)))
 			draw_polyline(outline, outline_color, 2.0, true)
-			if site.grid_map.is_inside(site.rally):
-				var flag := _camera.unproject_position(site.grid_map.cell_to_world(site.rally))
+			if site.grid_map.is_inside(site.rally) and not _camera.is_position_behind(site.rally_point):
+				var flag := _camera.unproject_position(site.rally_point)
 				draw_dashed_line(center, flag, CYAN, 1.8, 7)
 				draw_circle(flag, 6, CYAN, false, 2)
 		var label := ("敌方" if site.faction == &"enemy" else "") + site.title()
@@ -156,6 +177,8 @@ func _draw() -> void:
 			draw_rect(Rect2(rect.position + Vector2(0,19), Vector2(width, 4)), Color("0c1621"))
 			draw_rect(Rect2(rect.position + Vector2(0,19), Vector2(width * site.progress(), 4)), color)
 	for ore in _deposits:
+		if not _camera.is_position_in_frustum(ore.global_position):
+			continue
 		var pos := _camera.unproject_position(ore.global_position)
 		var surveyed := not vision or vision.sees(&"player", ore.global_position)
 		_place_tag(ore, pos, "晶矿 %d" % ore.remaining if surveyed else "晶矿", AMBER if surveyed else MUTED, 66, occupied)
@@ -192,15 +215,20 @@ func label_at(pointer: Vector2) -> Node3D:
 	return null
 
 func _place_tag(actor: Node3D, pos: Vector2, caption: String, tint: Color, width: int, occupied: Array[Rect2]) -> void:
-	for offset in [Vector2(0, -35), Vector2(-40, -35), Vector2(40, -35), Vector2(0, -56),
-			Vector2(-40, -56), Vector2(40, -56), Vector2(-40, 22), Vector2(40, 22), Vector2(0, 38)]:
+	var above := Vector2(0,-35)
+	if actor is RTSCombatUnit:
+		var head := _camera.unproject_position(actor.global_position+Vector3.UP*1.3)
+		above.y = minf(above.y,head.y-pos.y-20.0)
+	for offset in [above, Vector2(-40, -35), Vector2(40, -35), Vector2(0, -56),
+			Vector2(-40, -56), Vector2(40, -56), Vector2(-40, 22), Vector2(40, 22), Vector2(0, 38),
+			Vector2(-65,0),Vector2(65,0),Vector2(0,-74)]:
 		var center: Vector2 = pos + offset
 		var rect := Rect2(center - Vector2(width * 0.5, 9), Vector2(width, 18))
 		if occupied.any(func(other): return rect.intersects(other)):
 			continue
 		occupied.append(rect)
 		_nameplates[actor] = rect
-		if offset != Vector2(0, -35):
+		if offset != above:
 			draw_line(center, pos, Color(tint, 0.55), 1.0, true)
 		_tag(center, caption, tint, width)
 		return
@@ -244,15 +272,15 @@ func _build_header() -> void:
 	_intel = _label(column, "", 13, MUTED)
 	_intel_panel.hide()
 
-	var stats := _panel(Control.PRESET_TOP_RIGHT, Rect2(-584, 24, 556, 56))
+	var stats := _panel(Control.PRESET_TOP_RIGHT, Rect2(-820, 24, 792, 56))
 	var row := _row(stats, 12)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	for index in 4:
+	for index in 6:
 		if index > 0:
 			_divider(row, 20)
-		var tint: Color = [AMBER, TEXT, RED, CYAN][index]
-		_icon(row, 6 + index if index < 3 else 5, 22, tint)
-		_label(row, ["资源", "建筑", "可见敌军", "人口"][index], 15, MUTED)
+		var tint: Color = [AMBER, Color("ffcf72"), CYAN, TEXT, RED, CYAN][index]
+		_icon(row, [4, 4, 9, 5, 7, 6][index], 22, tint)
+		_label(row, ["原石", "龙门币", "研发点", "建筑", "可见敌军", "人口"][index], 15, MUTED)
 		_counts.append(_label(row, "00", 21, tint))
 
 func _build_dock() -> void:
@@ -317,7 +345,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			facility_action.emit(&"deploy", 0)
 			get_viewport().set_input_as_handled()
 			return
-		if _active and event.keycode >= KEY_1 and event.keycode <= KEY_7:
+		if _active and event.keycode >= KEY_1 and event.keycode <= KEY_9:
 			facility_action.emit(&"choose", event.keycode - KEY_1)
 			get_viewport().set_input_as_handled()
 			return
@@ -335,13 +363,17 @@ func set_status(mode: StringName, message: String, hint: String) -> void:
 	_state.add_theme_color_override("font_color", RED if mode == &"attack" else AMBER if mode in [&"build", &"gather", &"skill"] else CYAN)
 	_hint.text = hint
 
-func set_counts(resources: int, buildings: int, enemies: int, population: int, limit: int) -> void:
+func set_counts(resources: int, lmd: int, research: int, buildings: int, enemies: int, population: int, limit: int) -> void:
 	_free_population = limit - population
-	_counts[3].text = "%d/%d" % [population, limit]
 	_money = resources
+	_lmd = lmd
+	_research = research
 	_counts[0].text = str(resources)
-	_counts[1].text = "%02d" % buildings
-	_counts[2].text = "%02d" % enemies
+	_counts[1].text = str(lmd)
+	_counts[2].text = str(research)
+	_counts[3].text = "%02d" % buildings
+	_counts[4].text = "%02d" % enemies
+	_counts[5].text = "%d/%d" % [population, limit]
 	if not _intel_panel.visible:
 		_objective.text = "消灭全部敌军" if enemies else "区域已肃清"
 
@@ -501,6 +533,7 @@ func _choice(caption: String, detail: String, action: StringName, index: int, ti
 	button.add_theme_stylebox_override("pressed", _style(Color("304450"), tint))
 	button.add_theme_stylebox_override("disabled", _style(Color("17222e")))
 	button.set_meta("cost", cost)
+	button.set_meta("currency", &"originium")
 	button.set_meta("action", action)
 	button.pressed.connect(facility_action.emit.bind(action, index))
 	_actions.add_child(button)
@@ -527,7 +560,7 @@ func show_facility(site: RTSFacility, plans: Array[RTSBuildingDefinition]) -> vo
 	_base_name.add_theme_color_override("font_color", site.definition.accent)
 	_bar.visible = not site.definition.products.is_empty()
 	if site.mobile:
-		_base_info.text = "右键移动   /   需要 3 × 3 空地"
+		_base_info.text = "右键移动   /   需要 4 × 4 空地"
 		_choice("展开基地", "D   ·   免费", &"deploy", 0, AMBER, 0, 160)
 		_choice("停止", "S", &"halt", 0, TEXT, 0, 110)
 	elif site.definition.building_id == &"hq":
@@ -536,13 +569,31 @@ func show_facility(site: RTSFacility, plans: Array[RTSBuildingDefinition]) -> vo
 			var plan := plans[i]
 			_choice("%d  %s" % [i+1, plan.display_name], "%d 资源   ·   %d×%d" % [plan.cost, plan.footprint.x, plan.footprint.y], &"choose", i, plan.accent, plan.cost, 155)
 		_choice("收起基地", "D", &"deploy", 0, TEXT, 0, 100)
+	elif site.definition.category == &"trade":
+		_choice("原石换币", "10 原石 → 50 龙门币", &"convert", 0, site.definition.accent, 10, 190)
+		_choice("升级", "60 龙门币", &"upgrade", 0, CYAN, 60, 120)
+		_actions.get_child(-1).set_meta("currency", &"lmd")
+	elif site.definition.category == &"manufactory":
+		_choice("制造研发", "20 龙门币 → 1 研发点", &"manufacture", 0, site.definition.accent, 20, 190)
+		_actions.get_child(-1).set_meta("currency", &"lmd")
+		_choice("升级", "60 龙门币", &"upgrade", 0, CYAN, 60, 120)
+		_actions.get_child(-1).set_meta("currency", &"lmd")
+	elif site.definition.category in [&"power", &"dormitory"]:
+		var detail := "+%d 电力" % site.definition.power_output if site.definition.category == &"power" else "+%d 干员容量" % site.definition.operator_capacity
+		_choice(detail, "升级   /   60 龙门币", &"upgrade", 0, site.definition.accent, 60, 200)
+		_actions.get_child(-1).set_meta("currency", &"lmd")
 	else:
 		for i in site.definition.products.size():
 			var product := site.definition.products[i]
 			var w := 80 if site.definition.products.size() > 3 else 132
-			_choice("%d %s" % [i+1, product.title], "%d / %ds / %d人" % [product.cost, product.production_seconds, product.population], &"choose", i, product.color, product.cost, w)
+			_choice("%d %s" % [i+1, product.title], "%d 龙门币 / %ds / %d人" % [product.cost, product.production_seconds, product.population], &"choose", i, product.color, product.cost, w)
 			_actions.get_child(-1).set_meta("population", product.population)
+			_actions.get_child(-1).set_meta("currency", &"lmd")
 		_choice("撤单", "退还末单", &"refund", 0, RED)
+		_actions.get_child(-1).set_meta("currency", &"lmd")
+		if site.definition.max_level > 1:
+			_choice("升级", "60 龙门币", &"upgrade", 0, CYAN, 60, 100)
+			_actions.get_child(-1).set_meta("currency", &"lmd")
 		_choice("基地", "B", &"home", 0, AMBER, 0, 65)
 	_choice("部队", "F", &"troops", 0, CYAN, 0, 65)
 	_refresh_production()
@@ -565,7 +616,10 @@ func _refresh_production() -> void:
 		_base_info.mouse_filter = MOUSE_FILTER_STOP
 	for button in _actions.get_children():
 		var action: StringName = button.get_meta("action")
-		var disabled: bool = _money < button.get_meta("cost") or (action == &"refund" and jobs.is_empty()) or (action == &"choose" and jobs.size() >= RTSFacility.LIMIT)
+		var funds := _money if button.get_meta("currency", &"originium") == &"originium" else _lmd
+		var disabled: bool = funds < button.get_meta("cost") or (action == &"refund" and jobs.is_empty()) or (action == &"choose" and jobs.size() >= RTSFacility.LIMIT)
+		if action == &"upgrade" and _active.level >= _active.definition.max_level:
+			disabled = true
 		if button.get_meta("population", 0) > _free_population:
 			disabled = true
 			button.tooltip_text = "人口不足"

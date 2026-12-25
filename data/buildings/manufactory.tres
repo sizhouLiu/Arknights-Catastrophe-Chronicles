@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="RTSBuildingDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/rts/building_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+building_id = &"manufactory"
+display_name = "制造站"
+footprint = Vector2i(2, 2)
+max_health = 460
+cost = 40
+accent = Color(0.87, 0.48, 0.34, 1)
+category = &"manufactory"
+lmd_conversion_rate = 20
+research_bonus = 1

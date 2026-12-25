@@ -155,8 +155,8 @@ func set_occupied(footprint: Vector2i, anchor: Vector2i, value: bool) -> bool:
 func find_path(start_world: Vector3, goal_world: Vector3) -> PackedVector3Array:
 	var start := world_to_cell(start_world)
 	var goal := world_to_cell(goal_world)
-	start = _nearest_walkable(start)
-	goal = _nearest_walkable(goal)
+	start = nearest_walkable(start)
+	goal = nearest_walkable(goal)
 	if not is_inside(start) or not is_inside(goal):
 		return PackedVector3Array()
 	var key := "%d,%d>%d,%d" % [start.x, start.y, goal.x, goal.y]
@@ -171,7 +171,7 @@ func find_path(start_world: Vector3, goal_world: Vector3) -> PackedVector3Array:
 		path.append(cell_to_world(Vector2i(point), start_world.y - elevation(start_world)))
 	return path
 
-func _nearest_walkable(cell: Vector2i) -> Vector2i:
+func nearest_walkable(cell: Vector2i) -> Vector2i:
 	if is_inside(cell) and is_walkable(cell) and not is_occupied(cell):
 		return cell
 	for radius in range(1, 8):
@@ -229,3 +229,81 @@ func detour(start_world: Vector3, goal: Vector2i, obstacles: Array[Vector2i]) ->
 		if Vector2i(point) != start:
 			route.append(cell_to_world(Vector2i(point), start_world.y - elevation(start_world)))
 	return route
+
+## Trace crossed cell edges, including exact corner hits. Never smooth across a ramp.
+func _flat_line(a: Vector3, b: Vector3) -> bool:
+	var cell := world_to_cell(a)
+	var end := world_to_cell(b)
+	if not can_step(cell,cell) or high(cell) != high(end):
+		return false
+	var ray := Vector2(b.x-a.x,b.z-a.z)
+	var step := Vector2i(ray.sign())
+	var boundary := cell_to_world(cell) - a
+	var tx := (boundary.x + step.x * cell_size * 0.5) / ray.x if step.x else INF
+	var tz := (boundary.z + step.y * cell_size * 0.5) / ray.y if step.y else INF
+	var dx := cell_size / absf(ray.x) if step.x else INF
+	var dz := cell_size / absf(ray.y) if step.y else INF
+	while cell != end:
+		var next := cell
+		if cell.x != end.x and (cell.y == end.y or tx <= tz + 0.000001):
+			next.x += step.x
+		if cell.y != end.y and (cell.x == end.x or tz <= tx + 0.000001):
+			next.y += step.y
+		if high(cell) != high(next) or not can_step(cell,next):
+			return false
+		if next.x != cell.x:
+			tx += dx
+		if next.y != cell.y:
+			tz += dz
+		cell = next
+	return true
+
+func clear_line(a: Vector3, b: Vector3, radius: float) -> bool:
+	if not _flat_line(a,b):
+		return false
+	if radius <= 0:
+		return true
+	var side := Vector3(a.z-b.z,0,b.x-a.x).normalized() * radius
+	return _flat_line(a+side,b+side) and _flat_line(a-side,b-side)
+
+## Preserve arbitrary clicks, sliding a footprint away from solid edges if needed.
+func standing_point(point: Vector3, radius: float) -> Vector3:
+	var cell := world_to_cell(point)
+	if not can_step(cell,cell):
+		return Vector3.INF
+	var center := cell_to_world(cell)
+	var limit := maxf(0.0,cell_size * 0.5 - radius)
+	var x := int(signf(point.x-center.x))
+	var z := int(signf(point.z-center.z))
+	if absf(point.x-center.x) > limit and not can_step(cell,cell+Vector2i(x,0)):
+		point.x = center.x + x * limit
+	if absf(point.z-center.z) > limit and not can_step(cell,cell+Vector2i(0,z)):
+		point.z = center.z + z * limit
+	if absf(point.x-center.x) > limit and absf(point.z-center.z) > limit and not can_step(cell,cell+Vector2i(x,z)):
+		if absf(point.x-center.x) < absf(point.z-center.z):
+			point.x = center.x + x * limit
+		else:
+			point.z = center.z + z * limit
+	point.y = elevation(point)
+	return point
+
+## A* supplies the corridor. Only keep waypoints needed for corners and height changes.
+func travel_path(start: Vector3, goal: Vector3, radius: float) -> PackedVector3Array:
+	if clear_line(start,goal,radius):
+		return PackedVector3Array([goal])
+	var corridor := find_path(start,goal)
+	var result := PackedVector3Array()
+	if corridor.is_empty():
+		return result
+	if world_to_cell(corridor[-1]) == world_to_cell(goal):
+		corridor.append(goal)
+	var from := start
+	var i := 0
+	while i < corridor.size():
+		var last := i
+		while last+1 < corridor.size() and clear_line(from,corridor[last+1],radius):
+			last += 1
+		from = corridor[last]
+		result.append(from)
+		i = last + 1
+	return result

@@ -70,16 +70,17 @@ func _ready() -> void:
 	super._ready()
 	add_to_group(&"combat_units")
 	_selection_marker = MeshInstance3D.new()
-	var ring := CylinderMesh.new()
-	ring.top_radius = radius() + 0.16
-	ring.bottom_radius = ring.top_radius
-	ring.height = 0.035
+	var ring := TorusMesh.new()
+	ring.inner_radius = radius()+0.08
+	ring.outer_radius = radius()+0.16
+	ring.rings = 32
+	ring.ring_segments = 6
 	_selection_marker.mesh = ring
 	_selection_marker.position.y = -0.57
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color("f0c75e")
+	material.albedo_color = Color("62edcb")
 	material.emission_enabled = true
-	material.emission = Color("f0a12d")
+	material.emission = Color("37e5c7")
 	material.emission_energy_multiplier = 0.8
 	_selection_marker.material_override = material
 	_selection_marker.visible = false
@@ -105,14 +106,14 @@ func _clear_order() -> void:
 func command_move(goal: Vector3, aggressive := false) -> bool:
 	var next_order := Order.ADVANCE if aggressive else Order.MOVE
 	# During attack-move the active path may point at an enemy, not the order goal.
-	if order == next_order and grid_map.world_to_cell(destination) == grid_map.world_to_cell(goal):
+	if order == next_order and Vector2(destination.x-goal.x,destination.z-goal.z).length_squared() < 0.0001:
 		return true
 	# Only replace the current order once the formation slot is reachable.
 	if not move_to(goal):
 		return false
 	_clear_order()
 	order = next_order
-	destination = goal
+	destination = _move_goal
 	return true
 
 func set_target(actor: RTSDamageable, force_friendly := false) -> bool:
@@ -412,6 +413,7 @@ func _steer(desired: Vector3, delta: float) -> Vector3:
 					obstacles.append(grid_map.world_to_cell(unit.global_position))
 			var route := grid_map.detour(global_position, _destination_cell, obstacles)
 			if not route.is_empty():
+				route.append(_move_goal)
 				_path = route
 				_path_index = 0
 				var offset := route[0] - global_position
@@ -423,6 +425,9 @@ func _steer(desired: Vector3, delta: float) -> Vector3:
 	if not _preparing and not (_medic() and _attack_timer <= 0 and _turning_to_patient):
 		var aligned := _face(global_position + steer, delta)
 		if not aligned and profile and profile.chassis in [OperatorTemplate.Chassis.TANK, OperatorTemplate.Chassis.ASSAULT]:
+			# A pivot is intentional. Avoid rerouting the vehicle back to a tile center.
+			_last_distance = INF
+			_progress_check = 0.32
 			return Vector3.ZERO
 	return steer
 

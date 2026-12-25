@@ -6,15 +6,26 @@ const LIMIT := 5
 var definition: RTSBuildingDefinition
 var mobile := false
 var anchor: Vector2i
-var rally := Vector2i(-1, -1)
+var rally_point := Vector3.INF
+var rally: Vector2i:
+	get:
+		return grid_map.world_to_cell(rally_point) if rally_point.is_finite() else Vector2i(-1,-1)
 var jobs: Array[OperatorTemplate] = []
 var elapsed := 0.0
-var model: IndustrialModels
+var model: Node3D
+var level := 1
 
 func _ready() -> void:
 	add_to_group(&"facilities")
 	max_health = definition.max_health
 	super._ready()
+
+func _process(delta: float) -> void:
+	if model and model.has_method("set_deployed"):
+		model.moving = mobile and is_moving()
+	if mobile and model and is_moving() and velocity.length_squared() > .01:
+		var heading := atan2(velocity.z,-velocity.x)
+		model.rotation.y = rotate_toward(model.rotation.y,heading,delta*2.8)
 
 func aim_point(from: Vector3) -> Vector3:
 	var center := global_position + Vector3.UP
@@ -81,12 +92,18 @@ func pack() -> void:
 	refresh_model()
 
 func refresh_model() -> void:
+	if model and model.has_method("set_deployed") and definition.building_id == &"hq":
+		model.set_deployed(not mobile)
+		return
 	if model:
 		model.queue_free()
 	model = IndustrialModels.new()
 	add_child(model)
-	if mobile:
-		model.vehicle(&"carrier")
+	if definition.building_id == &"hq":
+		model.queue_free()
+		model = preload("res://scripts/art/kestrel_hq.gd").new()
+		add_child(model)
+		model.setup(not mobile)
 	else:
 		model.structure(definition)
 		model.scale = Vector3(0.45, 0.15, 0.45)
@@ -120,6 +137,18 @@ func advance(delta: float) -> bool:
 func finish_job() -> OperatorTemplate:
 	elapsed = 0.0
 	return jobs.pop_front()
+
+func upgrade() -> bool:
+	if level >= definition.max_level:
+		return false
+	level += 1
+	max_health = definition.max_health + (level - 1) * 100
+	health = minf(health + 100.0, max_health)
+	if model:
+		var tween := model.create_tween()
+		tween.tween_property(model, "scale", model.scale * 1.04, 0.24)
+		tween.tween_property(model, "scale", model.scale, 0.24)
+	return true
 
 func _perimeter() -> Array[Vector2i]:
 	var area := footprint()

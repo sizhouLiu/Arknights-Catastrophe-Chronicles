@@ -61,7 +61,7 @@ static func steer(unit: RTSCombatUnit, desired: Vector3, delta: float) -> Vector
 			return slide
 	return Vector3.ZERO
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	var units: Array[RTSCombatUnit] = []
 	for unit: RTSCombatUnit in get_tree().get_nodes_in_group(&"combat_units"):
 		if unit.grid_map == grid and unit.is_alive():
@@ -91,6 +91,18 @@ func _physics_process(_delta: float) -> void:
 				a.global_position += push * share
 				b.global_position -= push * (1.0 - share)
 
+	# An ally may have yielded to a straggler entering the middle of the squad.
+	# Ease back to the assigned spot only when the next step is unobstructed.
+	for unit in units:
+		if unit.order != RTSCombatUnit.Order.IDLE or unit.is_moving() or unit._path.is_empty() or unit.blocked_by or not unit.holding.is_empty():
+			continue
+		var gap := unit._move_goal - unit.global_position
+		gap.y = 0
+		if gap.length_squared() < 0.000025 or gap.length_squared() > 2.25:
+			continue
+		var point := unit.global_position + gap.limit_length(unit.move_speed * 0.5 * delta)
+		if clear_at(unit,point) and not neighbors(unit).any(func(u): return u.flat_distance(point) < u.radius()+unit.radius()):
+			unit.global_position = point
 	if grid.terrain:
 		for unit in units:
 			unit.follow_ground()

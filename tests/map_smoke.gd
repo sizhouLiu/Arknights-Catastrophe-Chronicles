@@ -39,11 +39,13 @@ func _run() -> void:
 	_check(not bad.validation_error().is_empty(), "No path across sealed map")
 	bad.walls.erase(Vector2i(15,10))
 	_check(bad.validation_error().is_empty(), "One open passage restores connectivity")
-	change_scene_to_file("res://scenes/main.tscn")
+	var original = load("res://scenes/main.tscn").instantiate()
+	original.level_path = "res://data/maps/灰脊矿区.json"
+	change_scene_to_node(original)
 	await scene_changed
 	game = current_scene
 	await _frames(8)
-	_check(game.grid_map.grid_size == Vector2i(48,36) and game.deposits.size() == 10, "Default layout and deposits")
+	_check(game.grid_map.grid_size == Vector2i(48,36) and game.deposits.size() == 10, "Ridge layout and deposits")
 	var initial: Vector3 = game.camera.position
 	_drag(Vector2(80,183), Vector2(180,220))
 	_check(game.camera.position.x > initial.x, "Minimap pan")
@@ -132,8 +134,11 @@ func _run() -> void:
 	change_scene_to_file("res://scenes/main.tscn")
 	await scene_changed
 	game = current_scene
-	await _frames(4100)
-	_check(game.commander.wave >= 2 and not game.headquarters, "AI crosses the new large battlefield")
+	_key(KEY_B)
+	_key(KEY_D)
+	_check(not game.headquarters.mobile, "Deploy at the city start before the first wave")
+	await _frames(6600)
+	_check(game.commander.wave >= 2 and not game.headquarters, "AI crosses the city and assaults an occupied start")
 	change_scene_to_file("res://scenes/map_editor.tscn")
 	await scene_changed
 	game = current_scene

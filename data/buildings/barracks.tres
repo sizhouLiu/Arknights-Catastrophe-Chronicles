@@ -13,7 +13,7 @@
 script = ExtResource("1")
 building_id = &"barracks"
 display_name = "兵营"
-footprint = Vector2i(2, 2)
+footprint = Vector2i(3, 3)
 max_health = 400
 cost = 25
 accent = Color(0.22, 0.9, 0.8, 1)
