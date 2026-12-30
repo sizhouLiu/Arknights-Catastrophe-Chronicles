@@ -3,6 +3,7 @@ extends Node3D
 ## Presentation only. No combat units, saved state or global environment changes.
 const OperatorModel := preload("res://scripts/art/operator_model.gd")
 const COMPARTMENTS := {
+	"manufacture": preload("res://scripts/art/fabrication_deck.gd"),
 	"armory": preload("res://scripts/art/armory_deck.gd"),
 	"power": preload("res://scripts/art/power_deck.gd"),
 	"dorm": preload("res://scripts/art/dorm_deck.gd")
@@ -73,6 +74,7 @@ func show_area(id: String, operator_index: int = 0, number := 0) -> void:
 		_bridge(false)
 		_portrait(role,number)
 	elif COMPARTMENTS.has(id):
+		if id=="manufacture": _lens.environment.background_color = Color("edf1f3")
 		bridge_scene = COMPARTMENTS[id].new()
 		_set.add_child(bridge_scene)
 		bridge_scene.build(_lens)
@@ -263,12 +265,8 @@ func _console(x: float, z: float, y: float) -> void:
 		_box(x+.31,y+.38-i*.058,z-.054,.23-.03*(i%3),.015,.01,WHITE|GLOW)
 		_box(x-.42+i*.08,y+.05,z+.19,.058,.032,.092,(GOLD if i==0 else STEEL)|GLOW)
 
-func _cabin(id: String) -> void:
-	var zone: Array = {
-		"manufacture":["M  /  05     SYNTHESIS",0x55ffb9],
-		"trade":["T  /  06     LOGISTICS",GOLD]
-	}.get(id,["07     SERVICE",ICE])
-	var accent: int = zone[1]
+func _cabin(_id: String) -> void:
+	var accent := GOLD
 	_camera(Vector3(3.02,4.22,9.7),Vector3(1.13,1.6,0),36)
 	_box(0,-.14,0,22,.24,16,INK)
 	for i in range(-6,7):
@@ -291,43 +289,14 @@ func _cabin(id: String) -> void:
 	for i in 3:
 		_cyl(0,4.1+i*.21,-3.49,.167,20,STEEL if i!=1 else accent,Vector3(0,0,PI/2))
 	_box(-1.03,3.55,-3.05,4.4,.67,.24,INK)
-	_sign(zone[0],Vector3(-1.03,3.55,-2.91),.34)
+	_sign("T  /  06     LOGISTICS",Vector3(-1.03,3.55,-2.91),.34)
 	for i in range(-18,19):
 		_box(i*.42,.026,2.46,.21,.009,.14,accent)
 	_box(0,.027,2.29,18,.01,.036,WHITE)
 	_light(Vector3(-1.7,3.5,1.4),0xffead0,3.6,6.8)
 	var pulse := _light(Vector3(0,1.78,-1.7),accent,4.1,5.2)
 	_cycle(pulse,"light_energy",1.45,2.02,2.5)
-	match id:
-		"manufacture": _manufacture(accent)
-		"trade": _trade()
-
-func _manufacture(accent: int) -> void:
-	for x in [-2.94,2.42]:
-		_console(x,-1.94,1.18)
-		for i in 5:
-			_cyl(x-.52+i*.26,2.38,-2.14,.18,1.12,WHITE)
-			_cyl(x-.52+i*.26,2.23,-2.14,.19,.52,accent|GLOW)
-	for y in [.12,.34,.78,1.04,3.44,3.63,4.24]:
-		_cyl(-.22,y,-.55,3.2 if y<3 else 2.68,.22 if y!=3.44 else .084,STEEL if y!=1.04 and y!=3.44 else accent|GLOW)
-	for side in [-1,1]:
-		_box(-.22+side*1.28,2.4,-.92,.17,2.87,.24,WHITE)
-		_box(-.22+side*1.28,2.4,-.79,.035,1.94,.04,accent|GLOW)
-	var crystal := MeshInstance3D.new()
-	var gem := PrismMesh.new()
-	gem.size = Vector3(1.02,1.63,1.02)
-	crystal.mesh = gem
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("74a6a0")
-	mat.metallic = .55
-	mat.roughness = .18
-	crystal.material_override = mat
-	_set.add_child(crystal)
-	crystal.position = Vector3(-.22,2.21,-.55)
-	crystal.rotation.z = .49
-	_cycle(crystal,"position:y",2.14,2.36,1.63)
-	crystal.create_tween().set_loops().tween_property(crystal,"rotation:y",TAU,9).from(0.0)
-	_console(-1.85,1.31,.77)
+	_trade()
 
 func _trade() -> void:
 	for i in range(-3,4):

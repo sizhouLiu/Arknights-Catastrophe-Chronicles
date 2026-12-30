@@ -97,6 +97,13 @@ func _run() -> void:
 	for id in ["ship","dorm","power","manufacture","trade"]:
 		await _tap("Deck_"+id)
 		_check(hub.page=="base" and hub.area==id and not hub.stage._actor,"Room: "+id)
+		if id=="manufacture":
+			await _inspect()
+			_check(_panel().progress_bars.size()==3,"Three active fabrication lines")
+			var torch: Node3D = hub.stage.bridge_scene._torch
+			var start := torch.position
+			await _frames(20)
+			_check(start.distance_to(torch.position)>.04,"Articulated welder moves")
 		if id in ["dorm","power"]:
 			_check(not _panel().info_panel.visible,"Unobstructed first view")
 			await _inspect()

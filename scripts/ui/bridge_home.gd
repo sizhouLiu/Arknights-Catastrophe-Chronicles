@@ -21,6 +21,7 @@ var ready_dot: ColorRect
 var info_panel: Control
 var fold: Button
 var claim: Button
+var progress_bars: Array[ColorRect] = []
 var equipment: Control
 var last_second := -1
 var table: Button
@@ -247,6 +248,9 @@ func _production() -> void:
 	panel.position = Vector2(928,150)
 	panel.size = Vector2(310,437)
 	add_child(panel)
+	if id == "manufacture":
+		_fabrication(panel)
+		return
 	_line(panel,Rect2(0,0,310,437),Color("131619d9"))
 	_line(panel,Rect2(0,0,310,1),BORDER)
 	_line(panel,Rect2(0,0,41,3),AMBER)
@@ -294,6 +298,46 @@ func _production() -> void:
 	_text(self,25,669,"舰内基建    /    %02d"%(meta.AREAS.keys().find(id)+1),14,WHITE,true)
 	_text(self,26,689,"LANDSHIP   ·   FACILITIES",10,GRAY)
 
+func _fabrication(panel: Control) -> void:
+	panel.position = Vector2(1016,106)
+	panel.size = Vector2(235,522)
+	_line(panel,Rect2(0,0,235,347),Color("17191cdc"))
+	_line(panel,Rect2(0,355,235,167),Color("17191cdc"))
+	for y in [0,355]: _line(panel,Rect2(0,y,235,1),BORDER)
+	_text(panel,14,11,"制造队列",16,WHITE,true)
+	_text(panel,14,33,"PRODUCTION QUEUE",10,GRAY)
+	_text(panel,182,15,"3 / 3",16)
+	var i := 0
+	for key in ["manufacture","factory","training"]:
+		var item: String = meta.PRODUCTS[key]
+		var y := 54+i*65
+		var row := _hit(panel,"Line_"+key,Rect2(8,y,219,61),_confirm_line.bind(key),Color("ffffff0d"))
+		_line(row,Rect2(0,0,2,61),AMBER if i==0 else BORDER)
+		_icon(row,[0,1,2][i],10,15,30)
+		_text(row,48,5,meta.ITEMS[item],14,WHITE,true)
+		_text(row,48,26,"Lv.%d    +%d / 10 分钟"%[meta.room_level(key),meta.output(key)],12,GRAY)
+		_text(row,170,6,"升级" if meta.room_level(key)<3 else "满级",12,AMBER)
+		row.disabled = meta.room_level(key)>=3
+		row.tooltip_text = "升级消耗："+hub._items(meta.room_cost(key)) if not row.disabled else "已达最高等级"
+		_line(row,Rect2(48,49,153,2),BORDER)
+		progress_bars.append(_line(row,Rect2(48,49,0,2),AMBER))
+		i+=1
+	clock = _text(panel,15,253,"",14,AMBER)
+	claim = _hit(panel,"Collect",Rect2(12,287,211,42),hub._collect,Color("dedfd9"))
+	claim.text = "一键收取"
+	claim.add_theme_color_override("font_color",Color("171a1e"))
+	claim.add_theme_color_override("font_hover_color",Color.BLACK)
+	_text(panel,14,365,"资源储备",15,WHITE,true)
+	_text(panel,14,386,"RESOURCES",10,GRAY)
+	for key in ["lmd","ori_chip","parts","skill_book"]:
+		var y := 409+["lmd","ori_chip","parts","skill_book"].find(key)*25
+		_text(panel,15,y,meta.ITEMS[key],14,GRAY)
+		var count := _text(panel,108,y,_number(meta.materials[key]),14)
+		count.size.x=110
+		count.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	_text(self,25,669,"制造站    /    02",14,WHITE,true)
+	_text(self,26,689,"FABRICATION   BAY",10,GRAY)
+
 func _confirm_line(id: String) -> void:
 	var dialog := ConfirmationDialog.new()
 	dialog.title = meta.ITEMS[meta.PRODUCTS[id]]+"生产线"
@@ -315,6 +359,9 @@ func _panel_state() -> void:
 	fold.text = "收起生产面板    ›" if info_panel.visible else "‹    生产管理"
 	fold.position.x = 928 if info_panel.visible else 1104
 	fold.size.x = 310 if info_panel.visible else 134
+	if hub.area=="manufacture":
+		fold.position = Vector2(1016,62)
+		fold.size.x = 235
 
 func _route(id: String) -> void:
 	match id:
@@ -335,6 +382,8 @@ func _refresh() -> void:
 	else:
 		var left: int = meta.PERIOD-maxi(0,now-meta.production_start)%meta.PERIOD
 		clock.text = "%d 批物资可收取"%batches if batches else "下批物资     %02d:%02d"%[left/60,left%60]
+		for bar in progress_bars:
+			bar.size.x = 153. if batches>=meta.MAX_BATCHES else 153.*(1.-float(left)/meta.PERIOD)
 		claim.disabled = batches==0
 		claim.modulate.a = 1. if batches else .72
 
