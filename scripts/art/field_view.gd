@@ -11,6 +11,12 @@ func _ready() -> void:
 	game = get_parent()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	origin = game.grid_map.cell_to_world(game.level.points[0])
+	# Steel-blue skylight separates the shaded streets from sunlit rooflines.
+	game._atmosphere.ambient_light_color = Color("94b6dd")
+	game._atmosphere.ambient_light_energy = .56
+	game._atmosphere.fog_light_color = Color("a6afbb")
+	game._atmosphere.background_color = Color("bfc5cf")
+	game.get_node("Sun").light_color = Color("ffd5a3")
 
 func _input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
@@ -43,9 +49,9 @@ func _input(event: InputEvent) -> void:
 				actor.set_selected(true)
 			shot = -1
 		KEY_LEFT:
-			_show(posmod(shot-1,3))
+			_show(posmod(shot-1,4))
 		KEY_RIGHT, KEY_SPACE:
-			_show((shot+1)%3)
+			_show((shot+1)%4)
 
 func _show(index: int) -> void:
 	shot = index
@@ -57,6 +63,8 @@ func _show(index: int) -> void:
 		2:
 			var point: Vector3 = game.headquarters.position if game.headquarters else origin
 			_aim(point+Vector3.UP*1.17,Vector3(-4,4.18,7.31),36)
+		3:
+			_aim(Vector3(0,1.1,0),Vector3(-27,21,6),46)
 
 func _aim(point: Vector3, offset: Vector3, angle: float) -> void:
 	game._atmosphere.fog_depth_begin = 30.0

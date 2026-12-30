@@ -47,7 +47,12 @@ func _run() -> void:
 	await _frames(8)
 	_check(game.grid_map.grid_size == Vector2i(48,36) and game.deposits.size() == 10, "Ridge layout and deposits")
 	var initial: Vector3 = game.camera.position
-	_drag(Vector2(80,183), Vector2(180,220))
+	var minimap: RTSBattleMap
+	for child in game.get_node("Interface").get_children():
+		if child is RTSBattleMap:
+			minimap = child
+			break
+	_drag(minimap.position + Vector2(40,40), minimap.position + Vector2(140,77))
 	_check(game.camera.position.x > initial.x, "Minimap pan")
 	_drag(Vector2(640,320),Vector2(640,320),MOUSE_BUTTON_WHEEL_UP)
 	_check(game._zoom < 1, "Battle zoom")

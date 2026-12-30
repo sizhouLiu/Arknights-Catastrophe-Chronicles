@@ -105,7 +105,7 @@ func refresh_model() -> void:
 		add_child(model)
 		model.setup(not mobile)
 	else:
-		model.structure(definition)
+		model.structure(definition, faction == &"enemy")
 		model.scale = Vector3(0.45, 0.15, 0.45)
 		model.create_tween().tween_property(model, "scale", Vector3.ONE, 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 

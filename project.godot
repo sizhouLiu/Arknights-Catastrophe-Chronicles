@@ -11,8 +11,12 @@ config_version=5
 [application]
 
 config/name="Arknights: Catastrophe Chronicles"
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/intro.tscn"
 config/features=PackedStringArray("4.8")
+
+[autoload]
+
+MetaProgression="*res://scripts/meta/progression.gd"
 
 [display]
 

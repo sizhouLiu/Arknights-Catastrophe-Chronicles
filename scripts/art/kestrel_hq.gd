@@ -12,6 +12,7 @@ var deployed := false
 var moving := false
 var _animation: Tween
 var _track_phase := 0.0
+var _suspension := preload("res://scripts/art/vehicle_grade.gd").new()
 var _rest_positions: Dictionary = {}
 
 func _ready() -> void:
@@ -71,6 +72,8 @@ func _target(child: Node3D, position: Vector3, rotation: Vector3, scale := Vecto
 
 func set_deployed(value: bool, animate := true) -> void:
 	deployed = value
+	if deployed and rig:
+		_set_grade(Transform3D.IDENTITY)
 	if not rig:
 		return
 	if _animation and _animation.is_running():
@@ -102,12 +105,25 @@ func set_deployed(value: bool, animate := true) -> void:
 	if _animation:
 		_animation.finished.connect(func(): _animation = null)
 
+func _set_grade(road: Transform3D) -> void:
+	rig.transform = Transform3D(road.basis.scaled(Vector3.ONE*MODEL_SCALE),road.origin)
+	$Contact.transform = road.translated_local(Vector3.UP*.045)
+
 func _process(delta: float) -> void:
-	if not moving or not rig:
-		return
-	_track_phase += delta * 12.0
+	var hq := get_parent() as RTSFacility
+	if rig and not deployed and hq and hq.grid_map:
+		# Kestrel's nose is -X. Rotate the support frame, not the navigation root.
+		var axis := Basis(Vector3.UP,PI*.5)
+		var road := _suspension.pose(hq.grid_map,hq.global_position,global_basis*axis,2.48,1.36)
+		road.basis = axis*road.basis*axis.inverse()
+		_set_grade(road)
+	if not rig or deployed: return
+	if moving: _track_phase += delta * 12.0
 	for child: Node3D in rig.get_children():
 		if "crawler" in child.name.to_lower() and _rest_positions.has(child.name):
 			var rest: Dictionary = _rest_positions[child.name]
-			child.position.y = float(rest.position.y) + sin(_track_phase + float(child.name.hash() % 7)) * 0.025
+			var origin: Vector3 = rest.position
+			var travel := _suspension.wheel_travel(Vector3(-origin.z,0,origin.x)*MODEL_SCALE)
+			var bob := sin(_track_phase + float(child.name.hash() % 7))*.025 if moving else 0.0
+			child.position.y = origin.y + travel/MODEL_SCALE + bob
 

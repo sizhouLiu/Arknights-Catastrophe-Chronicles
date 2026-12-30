@@ -2,6 +2,7 @@ extends Control
 
 signal command_requested(command: StringName)
 signal facility_action(action: StringName, index: int)
+signal meta_action(action: StringName)
 
 var _dock: PanelContainer
 var _base_dock: PanelContainer
@@ -22,7 +23,8 @@ var _details: Label
 var _blasts: Array[Dictionary] = []
 
 const ICONS := preload("res://assets/ui/commands.svg")
-const CYAN := Color("6de7db")
+const FACILITIES := preload("res://assets/ui/outposts.png")
+const CYAN := Color("7fdaff")
 const AMBER := Color("ffba59")
 const RED := Color("ff796e")
 const TEXT := Color("eff5f8")
@@ -50,6 +52,13 @@ var _flashes: Array[Dictionary] = []
 var _nameplates: Dictionary[Node3D, Rect2] = {}
 var _camera: Camera3D
 var _selected: Array[RTSCombatUnit]
+var _avatar_row: HBoxContainer
+var _queue_row: HBoxContainer
+var _queue_signature := ""
+var _result_panel: PanelContainer
+var _result_title: Label
+var _result_body: Label
+var _meta_feedback: Label
 
 func _ready() -> void:
 	selection_box.mouse_filter = MOUSE_FILTER_IGNORE
@@ -59,6 +68,7 @@ func _ready() -> void:
 	_build_header()
 	_build_dock()
 	_build_base_dock()
+	_build_result_panel()
 
 func track_units(camera: Camera3D, selected: Array[RTSCombatUnit], ores: Array[OreDeposit], facilities: Array[RTSFacility]) -> void:
 	_camera = camera
@@ -137,9 +147,14 @@ func _draw() -> void:
 	for site in _facilities:
 		if not site.visible or _camera.is_position_behind(site.global_position):
 			continue
-		var top := _camera.unproject_position(site.global_position + Vector3.UP * (1.65 if site.mobile else 2.6))
+		var height := 1.65 if site.mobile else 2.6
+		if site.model and site.model is IndustrialModels:
+			var shell := site.model.get_node_or_null(NodePath(site.definition.building_id)) as MeshInstance3D
+			if shell:
+				height = shell.get_aabb().end.y
+		var top := _camera.unproject_position(site.global_position + Vector3.UP * height)
 		var center := _camera.unproject_position(site.global_position)
-		var color := site.definition.accent
+		var color := RED if site.faction == &"enemy" else CYAN
 		if site == _active:
 			var extent := Vector2(site.definition.footprint) * site.grid_map.cell_size * 0.5
 			var origin := site.global_position
@@ -164,7 +179,7 @@ func _draw() -> void:
 			else:
 				label += " ×%d" % site.jobs.size()
 		var width := label.length() * 14 + 14
-		var at := top - Vector2(0, 28)
+		var at := top - Vector2(0, 21)
 		var rect := Rect2(at - Vector2(width * 0.5, 9), Vector2(width, 18))
 		_nameplates[site] = rect
 		occupied.append(rect)
@@ -186,8 +201,10 @@ func _draw() -> void:
 		var selected := unit in _selected
 		var pos := _camera.unproject_position(unit.global_position)
 		var hostile := unit.faction == &"enemy"
-		var tint := RED if hostile else (unit.profile.color if selected else MUTED)
+		var tint := RED if hostile else (TEXT if selected else MUTED)
 		var label := unit.profile.title
+		if unit.has_meta("operator_id"):
+			label = preload("res://scripts/art/operator_model.gd").NAMES[unit.get_meta("operator_id")]
 		if unit.blocked_by:
 			label += " · 被阻挡"
 		elif not hostile and unit.skill_left > 0:
@@ -235,7 +252,8 @@ func _place_tag(actor: Node3D, pos: Vector2, caption: String, tint: Color, width
 
 func _tag(center: Vector2, caption: String, tint: Color, width: int) -> void:
 	var pos := center.round() - Vector2(width * 0.5, 9)
-	draw_rect(Rect2(pos, Vector2(width, 18)), Color("0b151ff2"))
+	draw_rect(Rect2(pos, Vector2(width, 18)), Color("071322eb"))
+	draw_rect(Rect2(pos, Vector2(2, 18)), tint)
 	draw_string(ThemeDB.fallback_font, pos + Vector2(0, 14), caption, HORIZONTAL_ALIGNMENT_CENTER, width, 13, tint)
 
 func _draw_health(unit: RTSCombatUnit, tint: Color) -> void:
@@ -253,54 +271,60 @@ func _draw_health(unit: RTSCombatUnit, tint: Color) -> void:
 		draw_rect(Rect2(pos + Vector2(0, 6), Vector2(28 * fill, 2)), AMBER if unit.skill_ready() else CYAN)
 
 func _build_header() -> void:
-	var mission := _row(self, 12)
-	mission.position = Vector2(30, 22)
-	_icon(mission, 9, 46, AMBER)
+	var objective := _panel(Control.PRESET_TOP_LEFT, Rect2(16, 12, 266, 60))
+	var mission := _row(objective, 10)
+	mission.alignment = BoxContainer.ALIGNMENT_CENTER
+	_icon(mission, 9, 36, CYAN)
 	var title := VBoxContainer.new()
 	mission.add_child(title)
 	title.add_theme_constant_override("separation", 0)
-	_label(title, "OP. 01    /    作战目标", 13, AMBER)
-	_objective = _label(title, "消灭全部敌军", 21)
+	_label(title, "OP. 01    /    作战目标", 12, CYAN)
+	_objective = _label(title, "消灭全部敌军", 18)
 
-	_intel_panel = _panel(Control.PRESET_CENTER_TOP, Rect2(-286, 24, 310, 56))
-	var report := _row(_intel_panel, 12)
+	_intel_panel = _panel(Control.PRESET_TOP_LEFT, Rect2(288, 12, 257, 60))
+	var report := _row(_intel_panel, 9)
 	report.alignment = BoxContainer.ALIGNMENT_CENTER
 	_icon(report, 8, 26, RED)
-	var column := _column(report, 242)
+	var column := _column(report, 195)
 	column.add_theme_constant_override("separation", 0)
-	_wave = _label(column, "", 16, RED)
-	_intel = _label(column, "", 13, MUTED)
+	_wave = _label(column, "", 15, RED)
+	_intel = _label(column, "", 12, MUTED)
 	_intel_panel.hide()
 
-	var stats := _panel(Control.PRESET_TOP_RIGHT, Rect2(-820, 24, 792, 56))
-	var row := _row(stats, 12)
+	var stats := _panel(Control.PRESET_TOP_RIGHT, Rect2(-725, 12, 709, 60))
+	var row := _row(stats, 10)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	for index in 6:
 		if index > 0:
-			_divider(row, 20)
+			_divider(row, 30)
 		var tint: Color = [AMBER, Color("ffcf72"), CYAN, TEXT, RED, CYAN][index]
-		_icon(row, [4, 4, 9, 5, 7, 6][index], 22, tint)
-		_label(row, ["原石", "龙门币", "研发点", "建筑", "可见敌军", "人口"][index], 15, MUTED)
-		_counts.append(_label(row, "00", 21, tint))
+		_icon(row, [6, 4, 9, 5, 7, 0][index], 23, tint)
+		var stat := _column(row, 60 if index != 5 else 78)
+		stat.add_theme_constant_override("separation", 0)
+		_label(stat, ["原石", "龙门币", "研发点", "建筑", "可见敌军", "人口"][index], 11, MUTED)
+		_counts.append(_label(stat, "00", 17, tint))
 
 func _build_dock() -> void:
-	_dock = _panel(Control.PRESET_CENTER_BOTTOM, Rect2(-562, -120, 1124, 100))
-	_details = _label(self, "", 14, TEXT)
-	_details.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_details.offset_left = -562
-	_details.offset_top = -150
-	_details.offset_right = 562
-	_details.offset_bottom = -123
+	_dock = _panel(Control.PRESET_BOTTOM_WIDE, Rect2(224, -106, -240, 92))
+	_details = _label(self, "", 12, TEXT)
+	_details.clip_text = true
+	_details.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_details.offset_left = 224
+	_details.offset_top = -136
+	_details.offset_right = -16
+	_details.offset_bottom = -108
 	_details.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_details.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_details.add_theme_stylebox_override("normal", _style(Color("0d1720ed")))
+	_details.add_theme_stylebox_override("normal", _style(Color("0c1c31ef")))
 	_details.hide()
-	var row := _row(_dock, 16)
+	var row := _row(_dock, 12)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_icon(row, 5, 52, CYAN)
-	var squad := _column(row, 170)
-	_squad = _label(squad, "", 19)
-	_hp = _label(squad, "", 14, MUTED)
+	_icon(row, 5, 42, CYAN)
+	var squad := _column(row, 175)
+	squad.add_theme_constant_override("separation", 3)
+	_squad = _label(squad, "", 15)
+	_hp = _label(squad, "", 11, MUTED)
+	_avatar_row = _row(squad, 3)
 	_meter = ProgressBar.new()
 	_meter.show_percentage = false
 	_meter.custom_minimum_size.y = 5
@@ -308,31 +332,31 @@ func _build_dock() -> void:
 	_meter.add_theme_stylebox_override("fill", _style(CYAN))
 	squad.add_child(_meter)
 	_divider(row, 54)
-	var info := _column(row, 236)
-	_state = _label(info, "", 18, CYAN)
-	_hint = _label(info, "", 14, MUTED)
-	_skill = _label(info, "", 14, AMBER)
+	var info := _column(row, 214)
+	_state = _label(info, "", 14, CYAN)
+	_hint = _label(info, "", 11, MUTED)
+	_skill = _label(info, "", 11, AMBER)
 	var orders := _row(row, 7)
 	orders.size_flags_vertical = SIZE_SHRINK_CENTER
 	for i in COMMANDS.size():
 		var button := Button.new()
 		button.name = COMMANDS[i]
-		button.custom_minimum_size = Vector2(74, 76)
+		button.custom_minimum_size = Vector2(63, 67)
 		button.focus_mode = FOCUS_NONE
 		button.toggle_mode = true
-		button.add_theme_stylebox_override("normal", _style(Color("1c2a35"), Color("394b57")))
-		button.add_theme_stylebox_override("hover", _style(Color("2b3d49"), COLORS[i]))
-		button.add_theme_stylebox_override("pressed", _style(Color("304450"), COLORS[i]))
-		button.add_theme_stylebox_override("hover_pressed", _style(Color("304450"), COLORS[i]))
+		button.add_theme_stylebox_override("normal", _style(Color("172d47"), Color("345271")))
+		button.add_theme_stylebox_override("hover", _style(Color("234e76"), COLORS[i]))
+		button.add_theme_stylebox_override("pressed", _style(Color("275783"), COLORS[i]))
+		button.add_theme_stylebox_override("hover_pressed", _style(Color("275783"), COLORS[i]))
 		button.pressed.connect(command_requested.emit.bind(COMMANDS[i]))
 		orders.add_child(button)
 		_buttons[COMMANDS[i]] = button
-		var icon := _icon(button, [0, 1, 2, 3, 4, 6, 9][i], 30, COLORS[i])
-		icon.position = Vector2(22, 12)
-		var caption := _label(button, TITLES[i], 15)
+		var icon := _icon(button, [0, 1, 2, 3, 4, 6, 9][i], 22, COLORS[i])
+		icon.position = Vector2(20, 11)
+		var caption := _label(button, TITLES[i], 13)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		caption.position = Vector2(0, 45)
-		caption.size.x = 74
+		caption.position = Vector2(0, 39)
+		caption.size.x = 63
 		_label(button, OS.get_keycode_string(KEYS[i]), 11, MUTED).position = Vector2(6, 2)
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -429,10 +453,31 @@ func set_squad(count: int, hp: float, capacity: float) -> void:
 	_hp.text = "生命    %d / %d" % [roundi(hp), roundi(capacity)]
 	_meter.max_value = maxf(capacity, 1.0)
 	_meter.value = hp
+	for child in _avatar_row.get_children():
+		_avatar_row.remove_child(child)
+		child.queue_free()
+	for unit in _selected:
+		if _selected.size() > 8 and _avatar_row.get_child_count() >= 7:
+			_avatar_row.add_child(_avatar_chip("+", MUTED))
+			break
+		var chip := _avatar_chip(unit.profile.title, unit.profile.color)
+		_avatar_row.add_child(chip)
 	_disable(&"move", count == 0)
 	_disable(&"stop", count == 0)
 	_disable(&"attack", count == 0)
 	_disable(&"gather", not _selected.any(func(u): return u.profile.gather_per_second > 0))
+
+func _avatar_chip(caption: String, tint: Color) -> Label:
+	var chip := Label.new()
+	chip.text = caption.left(1)
+	chip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	chip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	chip.custom_minimum_size = Vector2(20, 20)
+	chip.tooltip_text = caption
+	chip.add_theme_font_size_override("font_size", 11)
+	chip.add_theme_color_override("font_color", tint)
+	chip.add_theme_stylebox_override("normal", _style(Color("15232ddd"), tint))
+	return chip
 
 func disable_headquarters() -> void:
 	_disable(&"build", true)
@@ -446,7 +491,7 @@ func _style(fill: Color, border := Color.TRANSPARENT) -> StyleBoxFlat:
 	style.bg_color = fill
 	style.border_color = border
 	style.set_border_width_all(1 if border.a else 0)
-	style.set_corner_radius_all(3)
+	style.set_corner_radius_all(0)
 	return style
 
 func _panel(anchor: Control.LayoutPreset, rect: Rect2) -> PanelContainer:
@@ -457,7 +502,11 @@ func _panel(anchor: Control.LayoutPreset, rect: Rect2) -> PanelContainer:
 	panel.offset_top = rect.position.y
 	panel.offset_right = rect.end.x
 	panel.offset_bottom = rect.end.y
-	panel.add_theme_stylebox_override("panel", _style(Color("0d1720f7"), Color("405462")))
+	var background := _style(Color("091729f2"), Color("375270"))
+	background.border_width_top = 2
+	background.shadow_color = Color("030b195c")
+	background.shadow_size = 4
+	panel.add_theme_stylebox_override("panel", background)
 	return panel
 
 func _row(parent: Node, gap: int) -> HBoxContainer:
@@ -476,7 +525,7 @@ func _column(parent: Node, width: int) -> VBoxContainer:
 
 func _divider(parent: Node, height: int) -> void:
 	var line := ColorRect.new()
-	line.color = Color("344651")
+	line.color = Color("426184")
 	line.custom_minimum_size = Vector2(1, height)
 	line.size_flags_vertical = SIZE_SHRINK_CENTER
 	parent.add_child(line)
@@ -490,11 +539,12 @@ func _label(parent: Node, caption: String, font_size: int, tint := TEXT) -> Labe
 	parent.add_child(label)
 	return label
 
-func _icon(parent: Node, index: int, side: int, tint: Color) -> TextureRect:
+func _icon(parent: Node, index: int, side: int, tint: Color, atlas := ICONS) -> TextureRect:
 	var view := TextureRect.new()
 	var icon := AtlasTexture.new()
-	icon.atlas = ICONS
-	icon.region = Rect2(64 * index, 0, 64, 64)
+	icon.atlas = atlas
+	var cell := atlas.get_height()
+	icon.region = Rect2(cell * index, 0, cell, cell)
 	view.texture = icon
 	view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	view.custom_minimum_size = Vector2(side, side)
@@ -505,44 +555,51 @@ func _icon(parent: Node, index: int, side: int, tint: Color) -> TextureRect:
 	return view
 
 func _build_base_dock() -> void:
-	_base_dock = _panel(Control.PRESET_CENTER_BOTTOM, Rect2(-560, -120, 1120, 100))
+	_base_dock = _panel(Control.PRESET_BOTTOM_WIDE, Rect2(224, -106, -240, 92))
 	_base_dock.hide()
-	var row := _row(_base_dock, 14)
+	var row := _row(_base_dock, 9)
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	var info := _column(row, 253)
+	var info := _column(row, 166)
 	info.add_theme_constant_override("separation", 2)
-	_base_name = _label(info, "", 18, CYAN)
-	_base_info = _label(info, "", 14)
+	_base_name = _label(info, "", 14, CYAN)
+	_base_info = _label(info, "", 11)
+	_queue_row = _row(info, 3)
 	_bar = ProgressBar.new()
 	_bar.show_percentage = false
 	_bar.custom_minimum_size.y = 4
 	_bar.add_theme_stylebox_override("background", _style(Color("30444d")))
 	_bar.add_theme_stylebox_override("fill", _style(CYAN))
 	info.add_child(_bar)
-	_base_hint = _label(info, "", 13, AMBER)
+	_base_hint = _label(info, "", 10, AMBER)
+	_base_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_divider(row, 66)
-	_actions = _row(row, 6)
+	_actions = _row(row, 4)
 	_actions.size_flags_vertical = SIZE_SHRINK_CENTER
 
 func _choice(caption: String, detail: String, action: StringName, index: int, tint: Color, cost := 0, width := 80) -> void:
 	var button := Button.new()
-	button.custom_minimum_size = Vector2(width, 72)
+	var plan := action == &"choose" and _active.definition.building_id == &"hq" and not _active.mobile
+	button.custom_minimum_size = Vector2(width, 74)
+	if plan:
+		var symbol := _icon(button, index, 37, Color.WHITE, FACILITIES)
+		symbol.position = Vector2((width-37)*.5, 0)
+		_label(button, str(index+1), 11, MUTED).position = Vector2(5,2)
 	button.focus_mode = FOCUS_NONE
-	button.add_theme_stylebox_override("normal", _style(Color("1c2a35"), Color("394b57")))
-	button.add_theme_stylebox_override("hover", _style(Color("2b3d49"), tint))
-	button.add_theme_stylebox_override("pressed", _style(Color("304450"), tint))
+	button.add_theme_stylebox_override("normal", _style(Color("172d47"), Color("345271")))
+	button.add_theme_stylebox_override("hover", _style(Color("234e76"), tint))
+	button.add_theme_stylebox_override("pressed", _style(Color("275783"), tint))
 	button.add_theme_stylebox_override("disabled", _style(Color("17222e")))
 	button.set_meta("cost", cost)
 	button.set_meta("currency", &"originium")
 	button.set_meta("action", action)
 	button.pressed.connect(facility_action.emit.bind(action, index))
 	_actions.add_child(button)
-	var title := _label(button, caption, 16, tint)
-	title.position = Vector2(0, 11)
+	var title := _label(button, caption, 12 if plan else 13, TEXT if plan else tint)
+	title.position = Vector2(0, 34 if plan else 13)
 	title.size.x = width
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var line := _label(button, detail, 13, MUTED)
-	line.position = Vector2(0, 40)
+	var line := _label(button, detail, 11 if plan else 10, AMBER if plan else MUTED)
+	line.position = Vector2(0, 51 if plan else 42)
 	line.size.x = width
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
@@ -557,7 +614,7 @@ func show_facility(site: RTSFacility, plans: Array[RTSBuildingDefinition]) -> vo
 	if not site:
 		return
 	_base_name.text = site.title()
-	_base_name.add_theme_color_override("font_color", site.definition.accent)
+	_base_name.add_theme_color_override("font_color", CYAN)
 	_bar.visible = not site.definition.products.is_empty()
 	if site.mobile:
 		_base_info.text = "右键移动   /   需要 4 × 4 空地"
@@ -567,8 +624,8 @@ func show_facility(site: RTSFacility, plans: Array[RTSBuildingDefinition]) -> vo
 		_base_info.text = "选择建筑后左键放置"
 		for i in plans.size():
 			var plan := plans[i]
-			_choice("%d  %s" % [i+1, plan.display_name], "%d 资源   ·   %d×%d" % [plan.cost, plan.footprint.x, plan.footprint.y], &"choose", i, plan.accent, plan.cost, 155)
-		_choice("收起基地", "D", &"deploy", 0, TEXT, 0, 100)
+			_choice(plan.display_name, "%d · %d×%d" % [plan.cost, plan.footprint.x, plan.footprint.y], &"choose", i, plan.accent, plan.cost, 83)
+		_choice("收起基地", "D", &"deploy", 0, TEXT, 0, 67)
 	elif site.definition.category == &"trade":
 		_choice("原石换币", "10 原石 → 50 龙门币", &"convert", 0, site.definition.accent, 10, 190)
 		_choice("升级", "60 龙门币", &"upgrade", 0, CYAN, 60, 120)
@@ -585,22 +642,31 @@ func show_facility(site: RTSFacility, plans: Array[RTSBuildingDefinition]) -> vo
 	else:
 		for i in site.definition.products.size():
 			var product := site.definition.products[i]
-			var w := 80 if site.definition.products.size() > 3 else 132
-			_choice("%d %s" % [i+1, product.title], "%d 龙门币 / %ds / %d人" % [product.cost, product.production_seconds, product.population], &"choose", i, product.color, product.cost, w)
+			var w := 79 if site.definition.products.size() > 3 else 132
+			_choice("%d %s" % [i+1, product.title], "%d币 / %ds / %d人" % [product.cost, product.production_seconds, product.population], &"choose", i, product.color, product.cost, w)
 			_actions.get_child(-1).set_meta("population", product.population)
 			_actions.get_child(-1).set_meta("currency", &"lmd")
-		_choice("撤单", "退还末单", &"refund", 0, RED)
+		_choice("撤单", "退还末单", &"refund", 0, RED, 0, 58)
 		_actions.get_child(-1).set_meta("currency", &"lmd")
 		if site.definition.max_level > 1:
-			_choice("升级", "60 龙门币", &"upgrade", 0, CYAN, 60, 100)
+			_choice("升级", "60 龙门币", &"upgrade", 0, CYAN, 60, 67)
 			_actions.get_child(-1).set_meta("currency", &"lmd")
-		_choice("基地", "B", &"home", 0, AMBER, 0, 65)
-	_choice("部队", "F", &"troops", 0, CYAN, 0, 65)
+		_choice("基地", "B", &"home", 0, AMBER, 0, 49)
+	_choice("部队", "F", &"troops", 0, CYAN, 0, 54)
 	_refresh_production()
 
 func _refresh_production() -> void:
 	_base_name.text = "%s   %d / %d" % [_active.title(), ceili(_active.health), _active.max_health]
 	var jobs := _active.jobs
+	var signature := "|".join(jobs.map(func(job): return job.title))
+	if signature != _queue_signature:
+		_queue_signature = signature
+		for child in _queue_row.get_children():
+			child.queue_free()
+		for job in jobs:
+			var chip := _avatar_chip(job.title, job.color)
+			chip.modulate.a = 0.55 if job != jobs[0] else 1.0
+			_queue_row.add_child(chip)
 	if _bar.visible:
 		_bar.value = 100 * _active.progress()
 		if jobs.is_empty():
@@ -629,3 +695,42 @@ func _refresh_production() -> void:
 			disabled = true
 		button.disabled = disabled
 		button.modulate.a = 0.44 if disabled else 1.0
+
+func _build_result_panel() -> void:
+	_result_panel = _panel(Control.PRESET_CENTER, Rect2(-300, -160, 600, 320))
+	_result_panel.hide()
+	var column := _column(_result_panel, 540)
+	_result_title = _label(column, "", 25, AMBER)
+	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_result_body = _label(column, "", 15, TEXT)
+	_result_body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_result_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_result_body.custom_minimum_size.y = 110
+	var actions := _row(column, 10)
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	for id in [&"crew", &"bridge"]:
+		var button := Button.new()
+		button.text = "干员养成" if id == &"crew" else "返回局外"
+		button.custom_minimum_size = Vector2(194,46)
+		button.pressed.connect(meta_action.emit.bind(id))
+		actions.add_child(button)
+	_meta_feedback = _label(column, "", 13, CYAN)
+	_meta_feedback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+func show_battle_result(reward: Dictionary, won: bool) -> void:
+	_result_panel.show()
+	_result_panel.modulate.a = 0.0
+	_result_panel.scale = Vector2(0.88, 0.88)
+	_result_title.text = "作战胜利 · 局外结算" if won else "作战失败 · 局外结算"
+	if reward.first:
+		_result_title.text = "首次通关   /   任务完成"
+	_result_body.text = "指挥官 Lv.%d    ·    经验 +%d    ·    技能点 %d\n" % [reward.level,reward.xp,reward.skill_points]
+	_result_body.text += "源石芯片 +%d     作战记录 +%d     技巧概要 +%d\n" % [reward.ori_chip,reward.combat_record,reward.skill_book]
+	_result_body.text += "龙门币 +%d     精密零件 +%d" % [reward.lmd,reward.parts]
+	var tween := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(_result_panel, "modulate:a", 1.0, 0.35)
+	tween.tween_property(_result_panel, "scale", Vector2.ONE, 0.45)
+
+func show_meta_feedback(message: String) -> void:
+	if _meta_feedback:
+		_meta_feedback.text = message

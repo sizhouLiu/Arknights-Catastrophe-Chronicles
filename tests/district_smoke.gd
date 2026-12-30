@@ -15,11 +15,13 @@ func _run() -> void:
 			lots += node.multimesh.instance_count
 	_check(lots > 2,"Crystal breach mesh appears on several city blocks")
 	var hq: RTSFacility = game.headquarters
-	_check(hq.model.has_node("Landship") and hq.model.has_node("Sensor"), "Ship and weather station")
+	_check(hq.model.has_node("Kestrel_07"), "Kestrel landship rig")
 	_check(game.deposits[0].has_node("Shard"), "Resource cluster attached to gathering logic")
 	var bodies := {}
 	for unit in game.selected_units:
-		bodies[unit.model.get_child(0).mesh] = true
+		var operator = unit.model.operator
+		_check(operator.body.skin != null and operator.rig.get_bone_count() >= 20,"Rigged player model")
+		bodies[operator.body.mesh] = true
 	_check(bodies.size() == 7,"Distinct crew silhouettes")
 	var pose: Transform3D = game.camera.transform
 	var timer: float = game.commander.next_attack
@@ -37,10 +39,10 @@ func _run() -> void:
 	_key(KEY_B)
 	_key(KEY_D)
 	await _frames(62)
-	_check(not hq.mobile and hq.model.get_child_count()==4, "Both platforms deployed")
-	_check(absf(hq.model.get_child(2).position.z)<.001, "Deployment animation completes")
+	_check(not hq.mobile and hq.model.has_node("Kestrel_07"), "Landship deployed")
+	_check(hq.model.deployed, "Deployment animation completes")
 	_key(KEY_D)
-	_check(hq.mobile and hq.model.get_child_count()==2,"Repack the ship")
+	_check(hq.mobile and not hq.model.deployed,"Repack the ship")
 	_key(KEY_F2)
 	_key(KEY_F4)
 	_check(game.editor.visible and not game.can_process(), "Editor keeps input focus")

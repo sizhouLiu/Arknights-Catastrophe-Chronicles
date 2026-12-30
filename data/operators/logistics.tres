@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="OperatorTemplate" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/rts/operator_template.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "后勤"
+specialty = "自动采集"
+color = Color(0.36, 0.86, 0.62, 1)
+max_hp = 120
+defense = 4
+resistance = 5
+speed = 5.6
+effect = 0
+power = 8
+reach = 2.0
+interval = 1.2
+gather_per_second = 6
+cost = 15
+production_seconds = 3.0
+collision_radius = 0.55
+block_count = 0
+can_attack_air = false
+sight_range = 10
+turn_degrees = 720
+windup = 0.12
+splash_radius = 0
+population = 1
+regen_per_second = 2
+armor_penetration = 0
+skill = 0

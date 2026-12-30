@@ -15,18 +15,19 @@ func setup(world) -> void:
 	clip_contents = true
 
 func _process(_delta: float) -> void:
+	position = Vector2(16, get_viewport_rect().size.y - size.y - 104)
 	queue_redraw()
 
 func _pos(p: Vector3) -> Vector2:
 	return size * 0.5 + Vector2(p.x,p.z) * scale_world
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO,size), Color("3a5965"))
+	draw_rect(Rect2(Vector2.ZERO,size), Color("14243a"))
 	var pitch := size / Vector2(game.level.size)
 	for cell in game.level.highlands:
-		draw_rect(Rect2(Vector2(cell)*pitch,pitch), Color("728c65"))
+		draw_rect(Rect2(Vector2(cell)*pitch,pitch), Color("395778"))
 	for cell in game.level.walls:
-		draw_rect(Rect2(Vector2(cell)*pitch,pitch), Color("98afbc"))
+		draw_rect(Rect2(Vector2(cell)*pitch,pitch), Color("74869a"))
 	if game.grid_map.vision:
 		draw_texture_rect(game.grid_map.vision.fog_texture(), Rect2(Vector2.ZERO,size), false,Color(1,1,1,0.62))
 	for edge: Vector2i in game.level.ramps:
@@ -39,7 +40,7 @@ func _draw() -> void:
 	for actor in game.get_children():
 		if not actor is RTSDamageable or not actor.visible or not actor.is_alive():
 			continue
-		var color := Color("ff6557") if actor.faction == &"enemy" else Color("57f2de")
+		var color := Color("ff6557") if actor.faction == &"enemy" else Color("78dcff")
 		if actor is RTSFacility:
 			draw_rect(Rect2(_pos(actor.position)-Vector2(4,4), Vector2(8,8)), color)
 		else:
@@ -51,7 +52,7 @@ func _draw() -> void:
 	for corner in [Vector2(0,85),Vector2(screen.x,85),screen-Vector2(0,120),Vector2(0,screen.y-120),Vector2(0,85)]:
 		frame.append(_pos(game._screen_to_plane(corner)))
 	draw_polyline(frame,Color("ffffffbb"),1.2,true)
-	draw_rect(Rect2(Vector2.ZERO,size),Color("5a7788"),false,2)
+	draw_rect(Rect2(Vector2.ZERO,size),Color("8eb9d2"),false,2)
 
 func _gui_input(event: InputEvent) -> void:
 	if game.match_finished or not (event is InputEventMouseButton or event is InputEventMouseMotion):
@@ -61,12 +62,16 @@ func _gui_input(event: InputEvent) -> void:
 	world.y = game.grid_map.elevation(world)
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
-			if event.pressed and game._mode in [&"move",&"attack"]:
+			if event.pressed and game._mode == &"attack":
 				game._issue_move(world,game._mode == &"attack")
 				return
 			drag = event.pressed
 		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			if game._mode != &"":
+			if game._mode == &"move":
+				game._issue_move(world)
+			elif game._mode == &"attack":
+				game._issue_move(world, true)
+			elif game._mode in [&"build", &"gather"]:
 				game._command_finished("已取消指令")
 			elif game.active_site:
 				game._site_destination(world)

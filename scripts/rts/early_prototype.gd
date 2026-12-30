@@ -7,7 +7,14 @@ const District = preload("res://scripts/art/district.gd")
 var level: RTSLevel
 var editor: Control
 var _focus := Vector3.ZERO
+## Target zoom. The rig eases toward it each frame through _view_zoom.
 var _zoom := 1.0
+var _view_zoom := 1.0
+var _zoom_anchor := Vector2(-1,-1)
+var _zoom_ground: Variant = null
+const ZOOM_MIN := 0.32
+const ZOOM_MAX := 1.5
+const RIG_DISTANCE := 46.0
 const EDGE_WIDTH := 22.0
 var _edge_pointer := Vector2(-1,-1)
 var _pan := false
@@ -20,6 +27,14 @@ var spacing: RTSUnitSpacing
 var commander: EnemyCommander
 var enemy_sites := 0
 var match_finished := false
+var _reward_claimed := false
+var enemy_defeated_total := 0
+var meta: Node
+var mission := -1
+## Operator numbers chosen on the formation page. Empty keeps the seven-class training roster.
+var squad: Array = []
+const FieldCommand := preload("res://scripts/meta/field_command.gd")
+var field: FieldCommand
 
 @onready var grid_map: RTSGridMap = $GridMap
 @onready var hud := $Interface/BattleHUD
@@ -50,7 +65,7 @@ var active_site: RTSFacility
 var plan: RTSBuildingDefinition
 var placed_buildings := 0
 
-const DEFAULT_HINT := "A 攻击移动   /   右键晶矿采集"
+const DEFAULT_HINT := "右键移动   /   A 攻击移动   /   右键晶矿采集"
 const BASE := preload("res://data/buildings/hq.tres")
 const PLANS: Array[RTSBuildingDefinition] = [
 	preload("res://data/buildings/barracks.tres"),
@@ -72,13 +87,29 @@ const ROSTER := [
 	preload("res://data/operators/specialist.tres"),
 ]
 const RAIDER := preload("res://data/operators/raider.tres")
+## Summoned from the deployed base; mines on its own and never joins the opening roster.
+const LOGISTICS := preload("res://data/operators/logistics.tres")
 
 func _ready() -> void:
+	meta = get_node_or_null("/root/MetaProgression")
+	if mission >= 0:
+		if not meta or not meta.unlocked(mission):
+			process_mode = Node.PROCESS_MODE_DISABLED
+			get_tree().change_scene_to_file.call_deferred("res://scenes/bridge.tscn")
+			return
+		level_path = meta.Campaign.path(mission)
+	if meta:
+		resources += 10*meta.rank_of("reserve")
 	if not enemy_ai_enabled:
 		level_path = "res://data/maps/前哨演练.json"
 	if not level:
 		level = RTSLevel.read(level_path)
 	if not level or not level.validation_error().is_empty():
+		if mission >= 0:
+			process_mode = Node.PROCESS_MODE_DISABLED
+			push_error("战役地图不可用："+level_path)
+			get_tree().change_scene_to_file.call_deferred("res://scenes/bridge.tscn")
+			return
 		push_warning("地图读取失败，使用备用布局 " + level_path)
 		level = RTSLevel.blank(Vector2i(96,72))
 	grid_map.configure(level.size, level.highlands, level.ramps)
@@ -90,6 +121,7 @@ func _ready() -> void:
 	_spawn_units()
 	_spawn_enemy_units()
 	hud.command_requested.connect(_on_command)
+	hud.meta_action.connect(_meta_action)
 	hud.facility_action.connect(_facility_action)
 	headquarters = _new_site(BASE)
 	headquarters.mobile = true
@@ -110,6 +142,10 @@ func _ready() -> void:
 	_update_selection_ui()
 	_update_status("按 B 选择基地车")
 	_setup_navigation()
+	field = FieldCommand.new()
+	add_child(field)
+	if meta:
+		field.setup(self)
 	if level.district == "sector07":
 		add_child(preload("res://scripts/art/field_view.gd").new())
 	if start_in_editor:
@@ -117,12 +153,14 @@ func _ready() -> void:
 
 func _setup_navigation() -> void:
 	var button := Button.new()
-	button.position = Vector2(28,92)
-	button.custom_minimum_size = Vector2(192,36)
-	button.text = "地图编辑器     F2"
+	button.position = Vector2(16,84)
+	button.custom_minimum_size = Vector2(149,29)
+	button.text = "地图编辑器    /    F2"
+	button.add_theme_font_size_override("font_size", 13)
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_stylebox_override("normal", hud._style(Color("101e2bf5"), Color("446273")))
-	button.add_theme_color_override("font_color", Color("6de7db"))
+	button.add_theme_color_override("font_color", Color("7fdaff"))
+	button.visible = mission < 0
 	button.pressed.connect(open_editor)
 	$Interface.add_child(button)
 	if _large:
@@ -130,15 +168,21 @@ func _setup_navigation() -> void:
 		overview.setup(self)
 		$Interface.add_child(overview)
 		var tip := Label.new()
-		tip.position = Vector2(28,290)
-		tip.size.x = 205
+		tip.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		tip.offset_left = 16
+		tip.offset_top = -100
+		tip.offset_bottom = -14
+		tip.add_theme_stylebox_override("normal",hud._style(Color("091729f2"),Color("375270")))
+		tip.custom_minimum_size = Vector2(192,86)
+		tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		tip.clip_text = true
 		tip.text = level.title + "   %d × %d" % [level.size.x,level.size.y] + "\n左键定位  ·  右键调兵"
 		if level.district == "sector07":
 			tip.text += "\nF4  近景  ·  ← →  切换"
-		tip.add_theme_font_size_override("font_size", 14)
+		tip.add_theme_font_size_override("font_size", 12)
 		tip.add_theme_color_override("font_color",Color("c3dbe2"))
-		tip.add_theme_constant_override("outline_size",4)
+		tip.add_theme_constant_override("line_spacing",5)
 		tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		$Interface.add_child(tip)
 	if editor:
@@ -150,6 +194,9 @@ func _attach_editor() -> void:
 	editor.play_requested.connect(_play_level, CONNECT_DEFERRED)
 
 func open_editor() -> void:
+	if mission >= 0:
+		_update_status("战役中不可编辑地图，请从舰桥进入自由作战")
+		return
 	if not editor:
 		editor = preload("res://scripts/ui/level_editor.gd").new()
 		editor.layout = level.copy()
@@ -167,6 +214,9 @@ func _resume_battle() -> void:
 func _play_level(document: RTSLevel) -> void:
 	var next = load("res://scenes/main.tscn").instantiate()
 	next.level = document.copy()
+	next.squad = squad.duplicate()
+	if match_finished:
+		next.mission = mission
 	if editor:
 		editor.hide()
 		editor.resume_requested.disconnect(_resume_battle)
@@ -186,15 +236,15 @@ func _build_lighting_and_camera() -> void:
 	env.ambient_light_energy = 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	if level.district == "sector07":
-		env.background_color = Color("b4b0aa")
-		env.ambient_light_color = Color("b9bfd0")
+		env.background_color = Color("d9c2aa")
+		env.ambient_light_color = Color("b4bdd3")
 		env.ambient_light_energy = 0.51
 		env.fog_enabled = true
 		env.fog_mode = Environment.FOG_MODE_DEPTH
 		env.fog_depth_begin = 30.0
 		env.fog_depth_end = 106.0
-		env.fog_light_color = Color("aaa7a5")
-		env.fog_density = 0.54
+		env.fog_light_color = Color("bfab99")
+		env.fog_density = 0.62
 	_atmosphere = env
 	environment.environment = env
 	add_child(environment)
@@ -207,8 +257,8 @@ func _build_lighting_and_camera() -> void:
 	light.shadow_enabled = true
 	if level.district == "sector07":
 		light.rotation_degrees = Vector3(-42,35,0)
-		light.light_color = Color("ffe5cf")
-		light.light_energy = 0.47
+		light.light_color = Color("ffe2c2")
+		light.light_energy = 0.59
 		light.directional_shadow_max_distance = 86
 		light.shadow_blur = 1.4
 		light.shadow_opacity = .85
@@ -221,20 +271,37 @@ func _build_lighting_and_camera() -> void:
 	add_child(camera)
 	if _large:
 		center_view(grid_map.cell_to_world(level.points[0]) + (Vector3(6,0,-3) if level.district == "sector07" else Vector3.RIGHT*10.0))
+	else:
+		center_view(Vector3.ZERO)
 	get_viewport().size_changed.connect(_fit_map)
 	_fit_map()
 
 func center_view(point: Vector3) -> void:
 	var half := -grid_map.map_origin
-	var margin := Vector3(minf(half.x,17*_zoom),0,minf(half.z,9*_zoom))
+	var margin := Vector3(minf(half.x,17*_view_zoom),0,minf(half.z,9*_view_zoom))
 	_focus = point.clamp(-half + margin,half - margin)
+	var offset := _rig_offset(_view_zoom)
+	camera.look_at_from_position(_focus+offset,_focus,Vector3.UP)
 	if level.district == "sector07":
-		camera.look_at_from_position(_focus+Vector3(-13.5,29,24)*_zoom,_focus,Vector3.UP)
-		_atmosphere.fog_depth_end = 106.0*maxf(1.0,_zoom)
-		_atmosphere.fog_depth_begin = 30.0*maxf(1.0,_zoom)
-		$Sun.directional_shadow_max_distance = 86.0*maxf(1.0,_zoom)
-	else:
-		camera.position = _focus + Vector3(0,35,25.8 if _large else 31.0) * _zoom
+		var reach := offset.length()
+		_atmosphere.fog_depth_begin = reach*.78
+		_atmosphere.fog_depth_end = reach*2.7
+		$Sun.directional_shadow_max_distance = maxf(60.0,reach*2.2)
+
+## North-up RTS rig in the StarCraft II manner: a steep overview that tilts
+## toward the horizon as the player zooms in on a fight.
+func _rig_offset(z: float) -> Vector3:
+	var t := clampf((z - ZOOM_MIN) / (1.0 - ZOOM_MIN), 0.0, 1.0)
+	var pitch := deg_to_rad(lerpf(40.0, 57.0, t*t*(3.0-2.0*t)) + maxf(0.0, z - 1.0)*4.0)
+	return Vector3(0, sin(pitch), cos(pitch)) * RIG_DISTANCE * z
+
+func _zoom_by(factor: float, pointer: Vector2) -> void:
+	var goal := clampf(_zoom * factor, ZOOM_MIN, ZOOM_MAX)
+	if is_equal_approx(goal, _zoom):
+		return
+	_zoom = goal
+	_zoom_anchor = pointer
+	_zoom_ground = _screen_to_plane(pointer)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_MOUSE_EXIT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
@@ -258,12 +325,18 @@ func _camera_input(event: InputEvent) -> bool:
 			_pan = event.pressed
 			return true
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-			var before: Vector3 = _screen_to_plane(event.position)
-			_zoom = clampf(_zoom * (0.88 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.13636),0.5,2.25)
-			center_view(_focus)
-			center_view(_focus + before - _screen_to_plane(event.position))
+			var step := pow(0.86, maxf(event.factor, 1.0))
+			_zoom_by(step if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0/step, event.position)
 			return true
+	# Trackpads: pinch or two-finger scroll.
+	if event is InputEventMagnifyGesture:
+		_zoom_by(1.0/event.factor, event.position)
+		return true
+	if event is InputEventPanGesture:
+		_zoom_by(exp(event.delta.y*0.06), event.position)
+		return true
 	if _pan and event is InputEventMouseMotion:
+		_zoom_ground = null
 		center_view(_focus + _screen_to_plane(event.position - event.relative) - _screen_to_plane(event.position))
 		return true
 	if event is InputEventKey and event.pressed and event.keycode == KEY_SPACE:
@@ -366,6 +439,7 @@ func _on_mined(amount: int, faction: StringName) -> void:
 		commander.resources += amount
 		return
 	resources += amount
+	field.mined += amount
 	_update_counts()
 
 func _on_depleted(ore: OreDeposit, faction: StringName) -> void:
@@ -375,6 +449,17 @@ func _on_depleted(ore: OreDeposit, faction: StringName) -> void:
 		_update_status("晶矿已采完")
 
 func _spawn_units() -> void:
+	if not squad.is_empty():
+		var Models := preload("res://scripts/art/operator_model.gd")
+		for i in mini(squad.size(),5):
+			var id := int(squad[i])
+			var role := Models.role_of(id)
+			for profile in ROSTER + [LOGISTICS]:
+				if profile.title == role:
+					var member := _spawn(profile, level.points[i+1], &"player", id)
+					selected_units.append(member)
+					member.set_selected(true)
+		return
 	for i in ROSTER.size():
 		var unit := _spawn(ROSTER[i], level.points[i+1], &"player")
 		selected_units.append(unit)
@@ -399,9 +484,14 @@ func _spawn_enemy_units() -> void:
 	_spawn(RAIDER, level.points[11], &"enemy")
 	_spawn(RAIDER, level.points[12], &"enemy")
 
-func _spawn(profile: OperatorTemplate, cell: Vector2i, faction: StringName) -> RTSCombatUnit:
+func _spawn(profile: OperatorTemplate, cell: Vector2i, faction: StringName, look := 0) -> RTSCombatUnit:
 	var unit := RTSCombatUnit.new()
-	unit.profile = profile
+	if look > 0:
+		unit.set_meta("operator_id", look)
+	var tuned := profile.duplicate() as OperatorTemplate
+	if faction == &"player" and meta:
+		meta.apply_training(tuned)
+	unit.profile = tuned
 	unit.name = profile.title + "_%d" % cell.x
 	unit.faction = faction
 	unit.grid_map = grid_map
@@ -413,7 +503,7 @@ func _spawn(profile: OperatorTemplate, cell: Vector2i, faction: StringName) -> R
 	unit.area_effect.connect(hud.blast)
 	if faction == &"enemy" and grid_map.vision:
 		unit.visible = grid_map.vision.sees(&"player", unit.position, unit.airborne)
-	unit.guard_when_idle = faction == &"player" and enemy_ai_enabled
+	unit.guard_when_idle = faction == &"player" and enemy_ai_enabled and profile != LOGISTICS
 	if faction == &"player":
 		unit.health_changed.connect(_on_player_health_changed)
 		unit.defeated.connect(_on_player_defeated)
@@ -425,15 +515,22 @@ func _spawn(profile: OperatorTemplate, cell: Vector2i, faction: StringName) -> R
 		var crew := preload("res://scripts/art/crew.gd").new()
 		unit.model = crew
 		unit.add_child(crew)
-		crew.setup(unit)
+		crew.setup(unit, meta.appearances if meta else {})
 		District.contact(unit,1.51,1.26,-.621)
-	else:
-		var model := IndustrialModels.new()
-		unit.model = model
-		unit.add_child(model)
-		model.position.y = 0 if unit.airborne else -0.65
-		model.vehicle([&"", &"assault", &"tank", &"drone"][profile.chassis], faction == &"enemy")
+	elif profile.chassis in [OperatorTemplate.Chassis.TANK, OperatorTemplate.Chassis.ASSAULT]:
+		var scout := profile.chassis == OperatorTemplate.Chassis.ASSAULT
+		var tank := preload("res://scripts/art/scout_8x8.gd").new() if scout else preload("res://scripts/art/main_tank.gd").new()
+		unit.model = tank
+		unit.add_child(tank)
+		tank.setup(faction == &"enemy")
+		unit.defeated.connect(tank.destroy)
+		District.contact(tank,2.0 if scout else 2.84,3.23 if scout else 4.16,.038)
 	add_child(unit)
+	if unit.airborne:
+		var drone := preload("res://scripts/art/pigeon.gd").new()
+		unit.model = drone
+		unit.add_child(drone)
+		drone.setup(unit)
 	return unit
 
 func _create_building_preview() -> void:
@@ -526,8 +623,7 @@ func _input(event: InputEvent) -> void:
 					_update_status("右键攻击敌方" + site.title())
 			elif unit:
 				_set_selected_units([unit])
-			elif ground != null and not active_site:
-				_issue_move(ground)
+			# Left click is reserved for selection. Movement is issued with RMB.
 
 func _unhandled_input(event: InputEvent) -> void:
 	if match_finished:
@@ -542,13 +638,23 @@ func _unhandled_input(event: InputEvent) -> void:
 		_update_building_preview(event.position)
 	if not event is InputEventMouseButton or not event.pressed:
 		return
-	if event.button_index == MOUSE_BUTTON_RIGHT and _mode != &"":
+	if event.button_index == MOUSE_BUTTON_RIGHT and _mode in [&"build", &"gather"]:
 		_command_finished("已取消指令")
 		return
 	var world: Variant = _screen_to_ground(event.position)
 	if world == null:
 		return
 	if event.button_index == MOUSE_BUTTON_RIGHT:
+		if _mode == &"attack":
+			var attack_actor := _attack_target_at(event.position)
+			if attack_actor:
+				_issue_attack(attack_actor, true)
+			else:
+				_issue_move(world, true)
+			return
+		if _mode == &"move":
+			_issue_move(world)
+			return
 		if active_site:
 			_site_destination(world)
 			return
@@ -567,8 +673,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		match _mode:
 			&"build":
 				_place_building(world)
-			&"move":
-				_issue_move(world)
 			&"attack":
 				var actor := _attack_target_at(event.position)
 				if actor:
@@ -599,18 +703,28 @@ func _issue_gather(ore: OreDeposit) -> void:
 		if unit.profile.gather_per_second > 0:
 			eligible = true
 			if unit.command_gather(ore):
-				_command_finished("先锋采集   /   +%d 每秒" % unit.profile.gather_per_second)
+				_command_finished("%s采集   /   +%d 每秒" % [unit.profile.title, unit.profile.gather_per_second])
 				return
-	_command_finished("晶矿周围已被封锁" if eligible else "请先选中先锋")
+	_command_finished("晶矿周围已被封锁" if eligible else "请先选中先锋或后勤")
 
 func _process(delta: float) -> void:
 	var dir := Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	if dir == Vector2.ZERO and get_window().has_focus() and not _pan and not _selecting and not match_finished:
 		dir = _edge_vector(_edge_pointer,get_viewport().get_visible_rect().size)
+	if not is_equal_approx(_view_zoom, _zoom):
+		_view_zoom = lerpf(_view_zoom, _zoom, 1.0 - exp(-14.0*delta))
+		if absf(_view_zoom - _zoom) < .002:
+			_view_zoom = _zoom
+		center_view(_focus)
+		# Keep the ground point that was under the cursor fixed while zooming.
+		if _zoom_ground != null:
+			var now: Variant = _screen_to_plane(_zoom_anchor)
+			if now != null:
+				center_view(_focus + _zoom_ground - now)
 	if dir != Vector2.ZERO:
 		var across := camera.global_basis.x
 		var toward := across.cross(Vector3.UP)
-		center_view(_focus + (across*dir.x+toward*dir.y) * delta * _zoom * 32.0)
+		center_view(_focus + (across*dir.x+toward*dir.y) * delta * _view_zoom * 32.0)
 	if _mode == &"build":
 		_update_building_preview(get_viewport().get_mouse_position())
 	if _mode == &"attack":
@@ -634,7 +748,8 @@ func _attack_target_at(pointer: Vector2) -> RTSDamageable:
 		if not actor is RTSDamageable or not actor.is_alive() or not actor.visible:
 			continue
 		var model: Node3D = actor.model
-		for part in model.get_children():
+		var parts := [model.frame] if model is RTSCombatUnit.Pigeon else model.get_children()
+		for part in parts:
 			if not part is MeshInstance3D or not part.visible:
 				continue
 			var bounds: AABB = part.global_transform * part.get_aabb()
@@ -768,6 +883,9 @@ func _new_site(blueprint: RTSBuildingDefinition, faction: StringName = &"player"
 	if faction == &"enemy":
 		site.definition = blueprint.duplicate()
 		site.definition.accent = Color("ff5545")
+	elif meta and meta.rank_of("armor") > 0:
+		site.definition = blueprint.duplicate()
+		site.definition.max_health += 50*meta.rank_of("armor")
 	site.grid_map = grid_map
 	site.defeated.connect(_on_site_destroyed)
 	add_child(site)
@@ -832,7 +950,7 @@ func _select_site(site: RTSFacility) -> void:
 	if site.mobile:
 		_command_finished("按 D 原地展开基地")
 	elif site == headquarters:
-		_command_finished("数字键 1 – 3 快速选择")
+		_command_finished("数字键 1 – 8 快速选择")
 	else:
 		_command_finished("点击生产   /   右键设置集结点")
 
@@ -986,12 +1104,19 @@ func _physics_process(delta: float) -> void:
 			_update_counts()
 		var players := _all_player_units()
 		var defeated := players.is_empty() and not headquarters and placed_buildings == 0
-		var won := enemy_sites == 0 and enemy_units.is_empty()
+		var won := not defeated and field.won(delta,players,enemy_sites == 0 and enemy_units.is_empty())
 		match_finished = won or defeated
 		if not match_finished:
 			commander.update(delta, headquarters, players)
 		hud.show_intel(commander, enemy_sites, won, defeated)
+		if mission >= 0:
+			hud._objective.text = ("任务完成" if won else "作战失败") if match_finished else meta.Campaign.TITLES[mission]
 		if match_finished:
+			if not _reward_claimed and meta:
+				_reward_claimed = true
+				var reward: Dictionary = meta.complete_battle(won, enemy_defeated_total, mission)
+				hud.show_battle_result(reward, won)
+				if meta.save_error: hud.show_meta_feedback(meta.save_error)
 			_cancel_drag()
 			_command_finished("战斗结束   /   按 R 重开")
 			for actor in get_children():
@@ -1002,7 +1127,8 @@ func _physics_process(delta: float) -> void:
 			hud.mouse_filter = Control.MOUSE_FILTER_STOP
 			return
 	for site in facilities:
-		if not site.advance(delta):
+		# A packed landship keeps its queue but cannot release anyone until it deploys again.
+		if site.mobile or not site.advance(delta):
 			continue
 		var taken := {}
 		for unit: RTSCombatUnit in get_tree().get_nodes_in_group(&"combat_units"):
@@ -1025,6 +1151,7 @@ func _on_enemy_defeated(unit: RTSCombatUnit) -> void:
 	if commander:
 		commander.forget(unit)
 		enemy_units.erase(unit)
+	enemy_defeated_total += 1
 	resources += 15
 	_update_counts()
 	if _mode == &"" and not active_site:
@@ -1082,11 +1209,25 @@ func _screen_to_plane(screen_position: Vector2):
 func _update_status(message: String) -> void:
 	var hint := DEFAULT_HINT
 	match _mode:
-		&"move": hint = "左键点击地面   /   右键取消"
+		&"move": hint = "右键点击地面移动   /   左键继续选择"
 		&"attack": hint = "点空地推进，点己方会造成伤害"
 		&"gather": hint = "点橙色晶矿   /   右键取消"
 		&"build": hint = "左键放置   /   右键取消"
 	hud.set_status(_mode, message, hint)
+
+func _meta_action(action: StringName) -> void:
+	if action == &"bridge":
+		field.return_home("map" if mission >= 0 else "home")
+		return
+	if action == &"crew":
+		field.return_home("crew")
+		return
+	if not meta or selected_units.is_empty():
+		_update_status("请先选择一名干员")
+		return
+	var title := selected_units[0].profile.title
+	var success: bool = meta.upgrade_operator(title) if action == &"operator" else meta.upgrade_operator_skill(title)
+	hud.show_meta_feedback("%s %s" % [title, "升级完成" if success else "材料不足"])
 
 func _update_selection_box(pointer: Vector2) -> void:
 	var rect := Rect2(_selection_start, pointer - _selection_start).abs()

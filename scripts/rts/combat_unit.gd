@@ -5,6 +5,8 @@ signal action_effect(start: Vector3, end: Vector3, color: Color)
 signal gathering_failed
 signal area_effect(center: Vector3, radius: float, color: Color)
 
+const Pigeon := preload("res://scripts/art/pigeon.gd")
+const MainTank := preload("res://scripts/art/main_tank.gd")
 const Skill := OperatorTemplate.Skill
 const REGEN_DELAY := 5.0
 var sp := 0.0
@@ -28,8 +30,6 @@ func _process(delta: float) -> void:
 	if profile.chassis == OperatorTemplate.Chassis.INFANTRY:
 		model.rotation.x = 0.18 * progress - 0.28 * _follow_through
 		model.position.z = -0.26 * _follow_through if attack_range < 3 else 0.10 * _follow_through
-	else:
-		model.position.z = 0.18 * _follow_through
 
 enum Order { IDLE, MOVE, ADVANCE, FOCUS, GATHER }
 const Effect := OperatorTemplate.Effect
@@ -239,7 +239,12 @@ func _interrupt() -> void:
 	windup_left = 0.0
 
 func _ready_to_fire(actor: RTSDamageable, delta: float) -> bool:
-	var aligned := _face(actor.aim_point(global_position), delta)
+	var point := actor.aim_point(global_position)
+	var aligned: bool
+	if model is MainTank:
+		aligned = model.aim(point,deg_to_rad(profile.turn_degrees)*delta,actor.airborne)
+	else:
+		aligned = _face(point,delta)
 	if _attack_timer > 0 or not aligned:
 		_interrupt()
 		return false
@@ -273,7 +278,16 @@ func _strike(victim: RTSDamageable, delta: float) -> void:
 		victim._slow_timer = profile.slow_seconds
 	if victim.faction == faction:
 		tint = Color("ff5948")
-	action_effect.emit(global_position, aim, tint)
+	if model is MainTank:
+		if is_visible_in_tree() and visible_to(&"player"):
+			model.fire()
+			for muzzle in model.active_muzzles():
+				action_effect.emit(muzzle.global_position, aim, tint)
+	elif model is Pigeon:
+		if is_visible_in_tree() and visible_to(&"player"):
+			action_effect.emit(model.fire(aim),aim,tint)
+	else:
+		action_effect.emit(global_position, aim, tint)
 	var power := attack_damage * (1.6 if _active(Skill.STRIKE) else 1.0)
 	var penetration := profile.armor_penetration if profile else 0
 	victim.take_damage(power, effect, penetration)
