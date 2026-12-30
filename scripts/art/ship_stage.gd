@@ -13,7 +13,6 @@ const INK := 0x192331
 const SLATE := 0x364452
 const STEEL := 0x627889
 const WHITE := 0xd8ded9
-const RUST := 0xe76b32
 const GOLD := 0xffbd53
 const ICE := 0x86e5ff
 const GLOW := 0x1000000
@@ -266,8 +265,8 @@ func _console(x: float, z: float, y: float) -> void:
 
 func _cabin(id: String) -> void:
 	var zone: Array = {
-		"factory":["F  /  04     ASSEMBLY",0xff732e], "manufacture":["M  /  05     SYNTHESIS",0x55ffb9],
-		"trade":["T  /  06     LOGISTICS",GOLD], "training":["R  /  07     RANGE",0xff5252]
+		"manufacture":["M  /  05     SYNTHESIS",0x55ffb9],
+		"trade":["T  /  06     LOGISTICS",GOLD]
 	}.get(id,["07     SERVICE",ICE])
 	var accent: int = zone[1]
 	_camera(Vector3(3.02,4.22,9.7),Vector3(1.13,1.6,0),36)
@@ -300,33 +299,8 @@ func _cabin(id: String) -> void:
 	var pulse := _light(Vector3(0,1.78,-1.7),accent,4.1,5.2)
 	_cycle(pulse,"light_energy",1.45,2.02,2.5)
 	match id:
-		"factory": _factory()
 		"manufacture": _manufacture(accent)
 		"trade": _trade()
-		"training": _training()
-
-func _factory() -> void:
-	for x in [-2.4,1.95]:
-		_cyl(x,.32,-1.48,1.18,.61,SLATE)
-		_cyl(x,.67,-1.48,1.02,.16,RUST)
-		var sign_x := signf(x)
-		_box(x+sign_x*.29,1.55,-1.48,.41,1.93,.54,RUST,-sign_x*.35)
-		_box(x,2.66,-1.16,.41,2.04,.43,RUST,sign_x*1.22)
-		for i in 2:
-			_cyl(x+sign_x*(.69-i*1.53),2.37+.57*i,-1.14,.66,.68,INK,Vector3(PI/2,0,0))
-			_cyl(x+sign_x*(.69-i*1.53),2.37+.57*i,-.78,.42,.09,STEEL,Vector3(PI/2,0,0))
-		_box(x-sign_x*.84,2.36,-1.12,.21,1.06,.22,WHITE)
-		_cyl(x-sign_x*.84,1.78,-1.12,.16,.27,GOLD|GLOW)
-	_box(0,.62,.17,12,.64,2.9,INK)
-	for i in range(-24,25):
-		_cyl(i*.23,.99,.17,.212,2.84,STEEL,Vector3(PI/2,0,0))
-	_box(0,.69,1.64,12,.28,.11,RUST)
-	var vehicle := SHIP.instantiate() as Node3D
-	_set.add_child(vehicle)
-	vehicle.scale = Vector3.ONE*.237
-	vehicle.position = Vector3(0,1.09,.21)
-	_cycle(vehicle,"position:x",-.56,.56,6.7)
-	_light(Vector3(0,2.49,.36),0xff8025,3.9,4.2)
 
 func _manufacture(accent: int) -> void:
 	for x in [-2.94,2.42]:
@@ -377,23 +351,3 @@ func _trade() -> void:
 	_box(-.26,.79,1.02,5.73,.04,.042,GOLD|GLOW)
 	_sign("07    /    TRANSIT",Vector3(-.26,.48,1.03),.31)
 	for x in [-2,.01,1.57]: _console(x,.44,1.04)
-
-func _training() -> void:
-	for i in 4:
-		var x := -2.96 + i*1.81
-		_box(x,.034,0,.052,.016,7.21,WHITE)
-		_box(x,3.57,-.6,.089,.092,6,STEEL)
-		var z := -.33 if i%2 else -1.84
-		_box(x,2.78,z,.087,1.58,.08,STEEL)
-		_box(x,1.57,z,1.2,1.55,.14,WHITE)
-		_box(x,2.51,z,.62,.47,.12,WHITE)
-		for j in 5:
-			_cyl(x,1.62,z+.085+j*.022,1.07-j*.214,.021,0xdb3c38 if j%2==0 else WHITE,Vector3(PI/2,0,0))
-		_sign("0%d" % (i+1),Vector3(x,2.51,z+.088),.29,INK)
-	for i in range(-2,3):
-		_box(i*1.83,.56,1.79,1.49,1.08,.28,INK)
-		_box(i*1.83,.99,1.79,1.51,.12,.32,RUST)
-		for j in 5:
-			_box(i*1.83-.48+j*.22,.54,1.94,.1,.38,.04,STEEL,-.39)
-	var scanner := _light(Vector3(0,1.61,.51),0xff3529,2.5,2.31)
-	_cycle(scanner,"position:x",-3,2.5,3.1)

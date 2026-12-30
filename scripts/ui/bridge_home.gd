@@ -9,7 +9,7 @@ const AMBER := Color("ffe459")
 const BAR := Color("222426ba")
 const BORDER := Color("ffffff39")
 const TABS := {"armory":["装备库","ARMORY"], "crew":["干员档案","PERSONNEL"], "command":["指挥官","COMMAND"], "home":["舰桥","BRIDGE"], "base":["基建","LANDSHIP"], "free":["自由作战","SKIRMISH"]}
-const ROOMS := {"home":["舰桥","BRIDGE"], "armory":["装备库","ARMORY"], "ship":["全舰","OVERVIEW"], "dorm":["宿舍","DORMITORY"], "power":["发电站","POWER"], "factory":["重工厂","FACTORY"], "manufacture":["制造站","WORKSHOP"], "trade":["贸易中心","TRADE"], "training":["训练室","TRAINING"]}
+const ROOMS := {"home":["舰桥","BRIDGE"], "armory":["装备库","ARMORY"], "ship":["全舰","OVERVIEW"], "dorm":["宿舍","DORMITORY"], "power":["发电站","POWER"], "manufacture":["制造站","WORKSHOP"], "trade":["贸易中心","TRADE"]}
 const TOP := [["终端","TERMINAL","F8","map"],["菜单","MENU","F10","menu"],["消息日志","LOG","F11","log"],["帮助","HELP","F12","help"]]
 var hub
 var meta
@@ -50,8 +50,6 @@ func setup(owner_ui) -> void:
 	elif hub.area == "armory":
 		_text(self,25,669,"装备库    /    04",14,WHITE,true)
 		_text(self,26,689,"ARMORY   ·   R&D",10,GRAY)
-		var inspect := _hit(self,"Research",Rect2(1133,664,123,37),hub._room.bind("factory"),BAR)
-		inspect.text = "前往重工厂   ›"
 	else:
 		if hub.area == "power":
 			equipment = preload("res://scripts/ui/power_labels.gd").new()
@@ -219,7 +217,7 @@ func _bridge() -> void:
 
 func _bottom_bar() -> void:
 	var tabs := TABS if home else ROOMS
-	var width := 128 if home else 101
+	var width := 128 if home else 122
 	var start := (1280-tabs.size()*width)*.5
 	var i := 0
 	var current: String = "home" if home else hub.area
@@ -264,9 +262,15 @@ func _production() -> void:
 		var y := 167
 		for key in meta.PRODUCTS:
 			_text(panel,23,y,meta.ITEMS[meta.PRODUCTS[key]],15)
-			var count := _text(panel,181,y,"+ %s"%_number(meta.output(key)),15)
-			count.size.x = 104
+			var count := _text(panel,109,y,"+ %s"%_number(meta.output(key)),15)
+			count.size.x = 66
 			count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			if not ROOMS.has(key):
+				var lv: int = meta.room_level(key)
+				var control := _hit(panel,"Line_"+key,Rect2(190,y-1,98,24),_confirm_line.bind(key),Color("ffffff20"))
+				control.text = "Lv.%d   升级"%lv if lv<3 else "Lv.3   已满级"
+				control.add_theme_font_size_override("font_size",13)
+				control.disabled = lv>=3
 			y+=26
 	else:
 		var product := "电力上限   +5 / 级" if id=="power" else "%s    +%d / 10 分钟"%[meta.ITEMS[meta.PRODUCTS[id]],meta.output(id)]
@@ -289,6 +293,17 @@ func _production() -> void:
 	_text(panel,23,407,"离线累计上限 12 小时",12,GRAY)
 	_text(self,25,669,"舰内基建    /    %02d"%(meta.AREAS.keys().find(id)+1),14,WHITE,true)
 	_text(self,26,689,"LANDSHIP   ·   FACILITIES",10,GRAY)
+
+func _confirm_line(id: String) -> void:
+	var dialog := ConfirmationDialog.new()
+	dialog.title = meta.ITEMS[meta.PRODUCTS[id]]+"生产线"
+	dialog.dialog_text = "升级至 Lv.%d，消耗 %s，额外用电 1。"%[meta.room_level(id)+1,hub._items(meta.room_cost(id))]
+	dialog.ok_button_text = "确认升级"
+	dialog.cancel_button_text = "取消"
+	dialog.confirmed.connect(func(): hub._show.call_deferred("base",meta.improve(id)))
+	dialog.canceled.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered()
 
 func _fold_panel() -> void:
 	hub.production_open = not hub.production_open

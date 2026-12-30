@@ -3,7 +3,7 @@ extends Node
 const Campaign := preload("res://scripts/meta/campaign.gd")
 const SAVE_PATH := "user://catastrophe_meta.json"
 const ITEMS := {"lmd":"龙门币", "combat_record":"作战记录", "ori_chip":"源石芯片", "skill_book":"技巧概要", "parts":"精密零件"}
-const AREAS := {"ship":"陆行舰总览", "dorm":"宿舍", "power":"发电站", "factory":"重工厂", "manufacture":"制造站", "trade":"贸易中心", "training":"训练室"}
+const AREAS := {"ship":"陆行舰总览", "dorm":"宿舍", "power":"发电站", "factory":"精密零件生产线", "manufacture":"制造站", "trade":"贸易中心", "training":"技巧概要生产线"}
 const PRODUCTS := {"dorm":"combat_record", "factory":"parts", "manufacture":"ori_chip", "trade":"lmd", "training":"skill_book"}
 const RATES := {"dorm":2, "factory":1, "manufacture":3, "trade":300, "training":1}
 const PERIOD := 600

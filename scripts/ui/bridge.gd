@@ -415,6 +415,7 @@ func _learn(key: String) -> void:
 	_show("command","已学习 · "+meta.SKILLS[key][0] if meta.learn(key) else "技能点不足，请完成战役升级")
 
 func _room(id: String) -> void:
+	if not Home.ROOMS.has(id) or id == "home": return
 	area = id
 	production_open = id not in ["dorm","power","armory"]
 	_show("base")
@@ -434,7 +435,7 @@ func _store() -> void:
 		_fill(ui,Rect2(90,y,1084,66),GLASS,9)
 		_text(ui,121,y+17,meta.ITEMS[key],20,WHITE,0,true)
 		_text(ui,370,y+18,"× %d"%meta.materials[key],19,ICE)
-		_text(ui,573,y+19,["贸易中心   /   干员培养与设施升级","宿舍   /   干员升级","制造站   /   干员升级","训练室   /   主动技能强化","重工厂   /   设施升级和干员突破"][i],17,MUTED)
+		_text(ui,573,y+19,["贸易中心   /   干员培养与设施升级","宿舍   /   干员升级","制造站   /   干员升级","全舰生产   /   主动技能强化","全舰生产   /   设施升级和干员突破"][i],17,MUTED)
 		i+=1
 	_button(ui,Rect2(90,616,238,57),"前往基建",_show.bind("base"),BLUE,WHITE)
 	_button(ui,Rect2(340,616,238,57),"前往干员档案",_show.bind("crew"))

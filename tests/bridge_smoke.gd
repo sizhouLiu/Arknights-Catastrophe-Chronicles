@@ -86,9 +86,15 @@ func _run() -> void:
 	await _tap("Deck_armory")
 	_check(hub.area=="armory" and get_nodes_in_group(&"combat_units").is_empty(),"Showroom has no combat units")
 	await _inspect()
-	await _tap("Research")
-	_check(hub.area=="factory","Armory leads to heavy factory")
-	for id in ["ship","dorm","power","factory","manufacture","trade","training"]:
+	_check(not _panel().has_node("Research"),"No factory shortcut in armory")
+	for removed in ["factory", "training"]:
+		_check(not _panel().has_node("Deck_"+removed),"Removed tab: "+removed)
+		hub._room(removed)
+		_check(hub.area=="armory","Removed routes stay closed")
+	await _tap("Deck_ship")
+	for key in ["factory", "training"]:
+		_check(_panel().info_panel.has_node("Line_"+key),"Keep output upgrades: "+key)
+	for id in ["ship","dorm","power","manufacture","trade"]:
 		await _tap("Deck_"+id)
 		_check(hub.page=="base" and hub.area==id and not hub.stage._actor,"Room: "+id)
 		if id in ["dorm","power"]:
