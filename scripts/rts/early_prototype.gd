@@ -638,7 +638,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_update_building_preview(event.position)
 	if not event is InputEventMouseButton or not event.pressed:
 		return
-	if event.button_index == MOUSE_BUTTON_RIGHT and _mode in [&"build", &"gather"]:
+	if event.button_index == MOUSE_BUTTON_RIGHT and _mode in [&"build", &"gather", &"turrets", &"originium"]:
 		_command_finished("已取消指令")
 		return
 	var world: Variant = _screen_to_ground(event.position)
@@ -671,6 +671,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_issue_move(world)
 	elif event.button_index == MOUSE_BUTTON_LEFT:
 		match _mode:
+			&"turrets", &"originium":
+				field.cast_at(world)
 			&"build":
 				_place_building(world)
 			&"attack":
@@ -725,6 +727,9 @@ func _process(delta: float) -> void:
 		var across := camera.global_basis.x
 		var toward := across.cross(Vector3.UP)
 		center_view(_focus + (across*dir.x+toward*dir.y) * delta * _view_zoom * 32.0)
+	if field.support:
+		var aiming := _mode in [&"turrets",&"originium"] and not match_finished
+		field.support.aim(_mode,_screen_to_ground(get_viewport().get_mouse_position()) if aiming else null)
 	if _mode == &"build":
 		_update_building_preview(get_viewport().get_mouse_position())
 	if _mode == &"attack":
@@ -745,7 +750,8 @@ func _attack_target_at(pointer: Vector2) -> RTSDamageable:
 	var nearest: RTSDamageable
 	var best := INF
 	for actor in get_children():
-		if not actor is RTSDamageable or not actor.is_alive() or not actor.visible:
+		# Temporary support installations provide sight, but aren't force-attack targets.
+		if not (actor is RTSCombatUnit or actor is RTSFacility) or not actor.is_alive() or not actor.visible:
 			continue
 		var model: Node3D = actor.model
 		var parts := [model.frame] if model is RTSCombatUnit.Pigeon else model.get_children()
@@ -1213,6 +1219,7 @@ func _update_status(message: String) -> void:
 		&"attack": hint = "点空地推进，点己方会造成伤害"
 		&"gather": hint = "点橙色晶矿   /   右键取消"
 		&"build": hint = "左键放置   /   右键取消"
+		&"turrets", &"originium": hint = "左键确认落点   /   右键或 Esc 取消"
 	hud.set_status(_mode, message, hint)
 
 func _meta_action(action: StringName) -> void:

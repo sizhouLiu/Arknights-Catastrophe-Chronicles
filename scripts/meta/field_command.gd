@@ -9,6 +9,8 @@ var held := 0.0
 var nearby := 0
 var cooldowns := {}
 var commands := {}
+const GroundSupport := preload("res://scripts/meta/ground_support.gd")
+var support: GroundSupport
 var boosts := {}
 var boost_left := 0.0
 var progress: Label
@@ -52,6 +54,10 @@ func setup(world) -> void:
 			button.tooltip_text = meta.SKILLS[id][1]
 			button.pressed.connect(activate.bind(id))
 			commands[id] = button
+			if id in meta.GROUND_SKILLS and not support:
+				support = GroundSupport.new()
+				game.add_child(support)
+				support.setup(game)
 
 func _button(ui: CanvasLayer, title: String, pos: Vector2) -> Button:
 	var button := Button.new()
@@ -207,6 +213,16 @@ func _physics_process(delta: float) -> void:
 func activate(id: String) -> void:
 	if not commands.has(id) or cooldowns.has(id) or game.match_finished or not game.can_process():
 		return
+	if id in meta.GROUND_SKILLS:
+		game._cancel_drag()
+		if game._mode == StringName(id):
+			game._command_finished("已取消指令")
+			return
+		game.plan = null
+		game.building_preview.hide()
+		game._mode = StringName(id)
+		game._update_status(meta.SKILLS[id][0]+"   /   选择落点")
+		return
 	var rank: int = meta.rank_of(id)
 	var players: Array = game._all_player_units()
 	match id:
@@ -239,6 +255,16 @@ func activate(id: String) -> void:
 			if not _reinforce(rank):
 				game._update_status("需要已展开的基地、人口和空出口")
 				return
+	_begin_cooldown(id)
+
+func cast_at(point: Vector3) -> void:
+	var id := String(game._mode)
+	if not support or not commands.has(id) or cooldowns.has(id) or game.match_finished or not game.can_process(): return
+	if support.deploy(id,point):
+		game._command_finished("")
+		_begin_cooldown(id)
+
+func _begin_cooldown(id: String) -> void:
 	cooldowns[id] = float(meta.SKILLS[id][2])
 	commands[id].disabled = true
 	game._update_counts()

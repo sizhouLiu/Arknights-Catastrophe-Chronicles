@@ -2,7 +2,7 @@ class_name OperatorTemplate
 extends Resource
 
 ## Shared, read-only tuning data. Runtime health, orders and effects live on the unit.
-enum Effect { PHYSICAL, ARTS, HEAL }
+enum Effect { PHYSICAL, ARTS, HEAL, TRUE_DAMAGE }
 enum Skill { NONE, HARVEST, STRIKE, FORTIFY, RAPID_FIRE, OVERLOAD, FIRST_AID, SNARE }
 const SKILL_NAMES := ["", "高效采集", "强击", "坚守", "速射", "过载", "急救", "束缚"]
 const SKILL_INFO := ["", "采矿速度翻倍", "攻击力提高 60%", "物防 +15，阻挡 +2", "攻击间隔减半", "溅射半径翻倍", "治疗量翻倍", "减速提高至 75%"]

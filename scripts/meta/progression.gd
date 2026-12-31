@@ -8,7 +8,10 @@ const PRODUCTS := {"dorm":"combat_record", "factory":"parts", "manufacture":"ori
 const RATES := {"dorm":2, "factory":1, "manufacture":3, "trade":300, "training":1}
 const PERIOD := 600
 const MAX_BATCHES := 72
+const GROUND_SKILLS := ["turrets", "originium"]
 const SKILLS := {
+	"turrets":["空投炮塔","指定空地打印 2 座溅射炮塔，持续 60 秒",90],
+	"originium":["源石技艺","晶簇刺地，半径 5 米内对地造成 500 点真实伤害",120],
 	"supply":["战术空投","立即获得 20 原石 / 级",90],
 	"aid":["紧急医疗","全队恢复 18% 生命 / 级",60],
 	"strike":["轨道支援","轰击可见敌群，范围伤害 65 / 级",120],
@@ -86,8 +89,11 @@ func complete_battle(won: bool, enemies_defeated := 0, mission := -1) -> Diction
 func rank_of(id: String) -> int:
 	return int(skills.get(id, 0))
 
+func skill_cap(id: String) -> int:
+	return 1 if id in GROUND_SKILLS else 3
+
 func learn(id: String) -> bool:
-	if not SKILLS.has(id) or rank_of(id) >= 3 or commander_skill_points <= 0:
+	if not SKILLS.has(id) or rank_of(id) >= skill_cap(id) or commander_skill_points <= 0:
 		return false
 	commander_skill_points -= 1
 	skills[id] = rank_of(id)+1
@@ -246,7 +252,7 @@ func load_progress() -> void:
 	operator_levels = raw.get("operator_levels",{})
 	operator_skill_levels = raw.get("operator_skill_levels",{})
 	for key in SKILLS:
-		skills[key] = clampi(int(raw.get("skills",{}).get(key,0)),0,3)
+		skills[key] = clampi(int(raw.get("skills",{}).get(key,0)),0,skill_cap(key))
 	for key in AREAS:
 		rooms[key] = clampi(int(raw.get("rooms",{}).get(key,1)),1,3)
 	_read_only = false

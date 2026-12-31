@@ -71,7 +71,7 @@ func _gui_input(event: InputEvent) -> void:
 				game._issue_move(world)
 			elif game._mode == &"attack":
 				game._issue_move(world, true)
-			elif game._mode in [&"build", &"gather"]:
+			elif game._mode in [&"build", &"gather", &"turrets", &"originium"]:
 				game._command_finished("已取消指令")
 			elif game.active_site:
 				game._site_destination(world)

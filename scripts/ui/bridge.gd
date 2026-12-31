@@ -405,7 +405,8 @@ func _command() -> void:
 		var lv: int = meta.rank_of(key)
 		var col := i%3
 		var row := i/3
-		var card := _button(ui,Rect2(57+col*393,202+row*145,380,132),entry[0]+"     %d / 3"%lv,_learn.bind(key) if lv<3 else Callable(),BLUE if lv else GLASS,WHITE,22,entry[1])
+		var cap: int = meta.skill_cap(key)
+		var card := _button(ui,Rect2(57+col*393,181+row*114,380,102),entry[0]+"     %d / %d"%[lv,cap],_learn.bind(key) if lv<cap else Callable(),BLUE if lv else GLASS,WHITE,21,entry[1])
 		_fill(card,Rect2(17,0,110,3),ICE if entry[2] else GOLD)
 		_text(card,251,10,"主动  %ds"%entry[2] if entry[2] else "被动",14,ICE if entry[2] else GOLD)
 		i+=1

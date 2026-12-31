@@ -27,7 +27,7 @@ func _run() -> void:
 	_check(meta.upgrade_operator("先锋") and meta.upgrade_operator_skill("先锋"),"Train and promote")
 	_check(meta.complete_battle(true,4,5).is_empty(),"Locked mission")
 	_check(not meta.complete_battle(false,0,0).first and meta.cleared==0,"No unlock on loss")
-	meta.commander_skill_points = 9
+	meta.commander_skill_points = meta.SKILLS.size()
 	for id in meta.SKILLS: _check(meta.learn(id),"Learn "+id)
 	for index in 6:
 		var instance = load("res://scenes/main.tscn").instantiate()

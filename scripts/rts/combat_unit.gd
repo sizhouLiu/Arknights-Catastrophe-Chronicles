@@ -517,7 +517,7 @@ func set_selected(value: bool) -> void:
 func take_damage(amount: float, effect := Effect.PHYSICAL, penetration := 0) -> void:
 	if not is_alive() or amount <= 0:
 		return
-	if profile:
+	if profile and effect != Effect.TRUE_DAMAGE:
 		if effect == Effect.ARTS:
 			amount *= 1.0 - profile.resistance / 100.0
 		else:
