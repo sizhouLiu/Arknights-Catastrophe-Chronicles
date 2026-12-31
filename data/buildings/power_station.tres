@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="RTSBuildingDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/rts/building_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+building_id = &"power_station"
+display_name = "发电站"
+footprint = Vector2i(2, 2)
+max_health = 450
+cost = 30
+accent = Color(1, 0.78, 0.27, 1)
+category = &"power"
+power_output = 40

@@ -6,7 +6,8 @@
 script = ExtResource("1")
 building_id = &"hq"
 display_name = "指挥基地"
-footprint = Vector2i(3, 3)
+footprint = Vector2i(4, 4)
 max_health = 800
 cost = 0
 accent = Color(1, 0.71, 0.23, 1)
+category = &"hq"

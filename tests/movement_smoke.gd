@@ -84,9 +84,8 @@ func _run() -> void:
 		await physics_frame
 	var slots := {}
 	for unit in squad:
-		var cell := grid.world_to_cell(unit.position)
-		slots[cell] = true
-		_check(cell == grid.world_to_cell(unit.destination) and not unit.is_moving(), "Formation member arrived")
+		slots[unit.destination] = true
+		_check(unit.flat_distance(unit.destination) < 0.01 and not unit.is_moving(), "Formation member arrived at exact slot")
 	_check(slots.size() == squad.size(), "Rapid clicks preserve distinct formation slots")
 
 	var enemy: RTSCombatUnit = game.enemy_units[0]

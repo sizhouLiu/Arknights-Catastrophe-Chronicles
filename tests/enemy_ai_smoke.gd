@@ -70,7 +70,7 @@ func _run() -> void:
 			if unit.health < unit.max_health:
 				hurt = true
 	_check(hurt, "Attacks players without user orders")
-	_check(_find_enemy("坦克") != null, "Produces tank")
+	_check(_find_enemy("主战坦克") != null, "Produces tank")
 	await _frames(1300)
 	_check(ai.wave >= 2 and (not game.headquarters or game.headquarters.health < game.headquarters.max_health), "Second wave threatens HQ")
 	await _frames(1500)

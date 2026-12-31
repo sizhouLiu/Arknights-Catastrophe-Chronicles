@@ -1,16 +1,25 @@
 extends Node3D
 
 ## Battle scene. Opening the editor suspends this match until resume or playtest.
-@export_file("*.json") var level_path := "res://data/maps/灰脊矿区.json"
+@export_file("*.json") var level_path := "res://data/maps/切尔诺伯格·第七区.json"
 @export var start_in_editor := false
+const District = preload("res://scripts/art/district.gd")
 var level: RTSLevel
 var editor: Control
 var _focus := Vector3.ZERO
+## Target zoom. The rig eases toward it each frame through _view_zoom.
 var _zoom := 1.0
+var _view_zoom := 1.0
+var _zoom_anchor := Vector2(-1,-1)
+var _zoom_ground: Variant = null
+const ZOOM_MIN := 0.32
+const ZOOM_MAX := 1.5
+const RIG_DISTANCE := 46.0
 const EDGE_WIDTH := 22.0
 var _edge_pointer := Vector2(-1,-1)
 var _pan := false
 var _large := false
+var _atmosphere: Environment
 
 @export var enemy_ai_enabled := true
 var _vision_timer := 0.0
@@ -18,17 +27,36 @@ var spacing: RTSUnitSpacing
 var commander: EnemyCommander
 var enemy_sites := 0
 var match_finished := false
+var _reward_claimed := false
+var enemy_defeated_total := 0
+var meta: Node
+var mission := -1
+## Operator numbers chosen on the formation page. Empty keeps the seven-class training roster.
+var squad: Array = []
+const FieldCommand := preload("res://scripts/meta/field_command.gd")
+var field: FieldCommand
 
 @onready var grid_map: RTSGridMap = $GridMap
 @onready var hud := $Interface/BattleHUD
 var camera: Camera3D
 var selected_units: Array[RTSCombatUnit] = []
+var _last_group: Array[RTSCombatUnit] = []
+var _last_center := Vector3.INF
+var _last_command_frame := -100
+var _last_aggressive := false
+var _last_revision := -1
 var building_preview: MeshInstance3D
 var _mode: StringName = &""
 var _selecting := false
 var _selection_start := Vector2.ZERO
 var _attack_pointer := Vector2.ZERO
-var resources := 100
+var originium := 100
+## Compatibility alias retained for older tools and tests.
+var resources: int:
+	get: return originium
+	set(value): originium = value
+var lungmen_coins := 300
+var research_points := 0
 var deposits: Array[OreDeposit] = []
 var enemy_units: Array[RTSCombatUnit] = []
 var headquarters: RTSFacility
@@ -37,12 +65,17 @@ var active_site: RTSFacility
 var plan: RTSBuildingDefinition
 var placed_buildings := 0
 
-const DEFAULT_HINT := "A 攻击移动   /   右键晶矿采集"
+const DEFAULT_HINT := "右键移动   /   A 攻击移动   /   右键晶矿采集"
 const BASE := preload("res://data/buildings/hq.tres")
 const PLANS: Array[RTSBuildingDefinition] = [
 	preload("res://data/buildings/barracks.tres"),
 	preload("res://data/buildings/factory.tres"),
 	preload("res://data/buildings/hangar.tres"),
+	preload("res://data/buildings/power_station.tres"),
+	preload("res://data/buildings/dormitory.tres"),
+	preload("res://data/buildings/trading_post.tres"),
+	preload("res://data/buildings/manufactory.tres"),
+	preload("res://data/buildings/recruitment_center.tres"),
 ]
 const ROSTER := [
 	preload("res://data/operators/vanguard.tres"),
@@ -54,28 +87,41 @@ const ROSTER := [
 	preload("res://data/operators/specialist.tres"),
 ]
 const RAIDER := preload("res://data/operators/raider.tres")
+## Summoned from the deployed base; mines on its own and never joins the opening roster.
+const LOGISTICS := preload("res://data/operators/logistics.tres")
 
 func _ready() -> void:
+	meta = get_node_or_null("/root/MetaProgression")
+	if mission >= 0:
+		if not meta or not meta.unlocked(mission):
+			process_mode = Node.PROCESS_MODE_DISABLED
+			get_tree().change_scene_to_file.call_deferred("res://scenes/bridge.tscn")
+			return
+		level_path = meta.Campaign.path(mission)
+	if meta:
+		resources += 10*meta.rank_of("reserve")
 	if not enemy_ai_enabled:
 		level_path = "res://data/maps/前哨演练.json"
 	if not level:
 		level = RTSLevel.read(level_path)
 	if not level or not level.validation_error().is_empty():
+		if mission >= 0:
+			process_mode = Node.PROCESS_MODE_DISABLED
+			push_error("战役地图不可用："+level_path)
+			get_tree().change_scene_to_file.call_deferred("res://scenes/bridge.tscn")
+			return
 		push_warning("地图读取失败，使用备用布局 " + level_path)
-		level = RTSLevel.blank(Vector2i(48,36))
+		level = RTSLevel.blank(Vector2i(96,72))
 	grid_map.configure(level.size, level.highlands, level.ramps)
 	_large = level.size.x > 24 or level.size.y > 18
 	_build_lighting_and_camera()
-	if grid_map.terrain:
-		_build_terrain()
-	else:
-		_build_ground()
-		_build_grid_visual()
+	_build_ground()
 	_build_obstacles()
 	_build_resource_crystals()
 	_spawn_units()
 	_spawn_enemy_units()
 	hud.command_requested.connect(_on_command)
+	hud.meta_action.connect(_meta_action)
 	hud.facility_action.connect(_facility_action)
 	headquarters = _new_site(BASE)
 	headquarters.mobile = true
@@ -88,7 +134,7 @@ func _ready() -> void:
 	if enemy_ai_enabled:
 		var vision := RTSVision.new()
 		add_child(vision)
-		vision.setup(grid_map)
+		vision.setup(grid_map,level.district == "sector07")
 		vision.refresh(get_children())
 		hud.vision = vision
 	hud.track_units(camera, selected_units, deposits, facilities)
@@ -96,17 +142,25 @@ func _ready() -> void:
 	_update_selection_ui()
 	_update_status("按 B 选择基地车")
 	_setup_navigation()
+	field = FieldCommand.new()
+	add_child(field)
+	if meta:
+		field.setup(self)
+	if level.district == "sector07":
+		add_child(preload("res://scripts/art/field_view.gd").new())
 	if start_in_editor:
 		open_editor()
 
 func _setup_navigation() -> void:
 	var button := Button.new()
-	button.position = Vector2(28,92)
-	button.custom_minimum_size = Vector2(192,36)
-	button.text = "地图编辑器     F2"
+	button.position = Vector2(16,84)
+	button.custom_minimum_size = Vector2(149,29)
+	button.text = "地图编辑器    /    F2"
+	button.add_theme_font_size_override("font_size", 13)
 	button.focus_mode = Control.FOCUS_NONE
 	button.add_theme_stylebox_override("normal", hud._style(Color("101e2bf5"), Color("446273")))
-	button.add_theme_color_override("font_color", Color("6de7db"))
+	button.add_theme_color_override("font_color", Color("7fdaff"))
+	button.visible = mission < 0
 	button.pressed.connect(open_editor)
 	$Interface.add_child(button)
 	if _large:
@@ -114,13 +168,21 @@ func _setup_navigation() -> void:
 		overview.setup(self)
 		$Interface.add_child(overview)
 		var tip := Label.new()
-		tip.position = Vector2(28,290)
-		tip.size.x = 205
+		tip.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		tip.offset_left = 16
+		tip.offset_top = -100
+		tip.offset_bottom = -14
+		tip.add_theme_stylebox_override("normal",hud._style(Color("091729f2"),Color("375270")))
+		tip.custom_minimum_size = Vector2(192,86)
+		tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tip.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		tip.clip_text = true
-		tip.text = level.title + "   %d × %d" % [level.size.x,level.size.y] + "\n贴边平移  ·  滚轮缩放"
-		tip.add_theme_font_size_override("font_size", 14)
+		tip.text = level.title + "   %d × %d" % [level.size.x,level.size.y] + "\n左键定位  ·  右键调兵"
+		if level.district == "sector07":
+			tip.text += "\nF4  近景  ·  ← →  切换"
+		tip.add_theme_font_size_override("font_size", 12)
 		tip.add_theme_color_override("font_color",Color("c3dbe2"))
-		tip.add_theme_constant_override("outline_size",4)
+		tip.add_theme_constant_override("line_spacing",5)
 		tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		$Interface.add_child(tip)
 	if editor:
@@ -132,6 +194,9 @@ func _attach_editor() -> void:
 	editor.play_requested.connect(_play_level, CONNECT_DEFERRED)
 
 func open_editor() -> void:
+	if mission >= 0:
+		_update_status("战役中不可编辑地图，请从舰桥进入自由作战")
+		return
 	if not editor:
 		editor = preload("res://scripts/ui/level_editor.gd").new()
 		editor.layout = level.copy()
@@ -149,6 +214,9 @@ func _resume_battle() -> void:
 func _play_level(document: RTSLevel) -> void:
 	var next = load("res://scenes/main.tscn").instantiate()
 	next.level = document.copy()
+	next.squad = squad.duplicate()
+	if match_finished:
+		next.mission = mission
 	if editor:
 		editor.hide()
 		editor.resume_requested.disconnect(_resume_battle)
@@ -167,14 +235,33 @@ func _build_lighting_and_camera() -> void:
 	env.ambient_light_color = Color("8aa0b5")
 	env.ambient_light_energy = 0.55
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	if level.district == "sector07":
+		env.background_color = Color("d9c2aa")
+		env.ambient_light_color = Color("b4bdd3")
+		env.ambient_light_energy = 0.51
+		env.fog_enabled = true
+		env.fog_mode = Environment.FOG_MODE_DEPTH
+		env.fog_depth_begin = 30.0
+		env.fog_depth_end = 106.0
+		env.fog_light_color = Color("bfab99")
+		env.fog_density = 0.62
+	_atmosphere = env
 	environment.environment = env
 	add_child(environment)
 
 	var light := DirectionalLight3D.new()
+	light.name = "Sun"
 	light.rotation_degrees = Vector3(-55.0, -35.0, 0.0)
 	light.light_color = Color("ffe0b2")
 	light.light_energy = 1.2
 	light.shadow_enabled = true
+	if level.district == "sector07":
+		light.rotation_degrees = Vector3(-42,35,0)
+		light.light_color = Color("ffe2c2")
+		light.light_energy = 0.59
+		light.directional_shadow_max_distance = 86
+		light.shadow_blur = 1.4
+		light.shadow_opacity = .85
 	add_child(light)
 
 	camera = Camera3D.new()
@@ -183,15 +270,38 @@ func _build_lighting_and_camera() -> void:
 	camera.current = true
 	add_child(camera)
 	if _large:
-		center_view(grid_map.cell_to_world(level.points[0]) + Vector3.RIGHT * 10.0)
+		center_view(grid_map.cell_to_world(level.points[0]) + (Vector3(6,0,-3) if level.district == "sector07" else Vector3.RIGHT*10.0))
+	else:
+		center_view(Vector3.ZERO)
 	get_viewport().size_changed.connect(_fit_map)
 	_fit_map()
 
 func center_view(point: Vector3) -> void:
 	var half := -grid_map.map_origin
-	var margin := Vector3(minf(half.x,17*_zoom),0,minf(half.z,11*_zoom))
+	var margin := Vector3(minf(half.x,17*_view_zoom),0,minf(half.z,9*_view_zoom))
 	_focus = point.clamp(-half + margin,half - margin)
-	camera.position = _focus + Vector3(0,35,31) * _zoom
+	var offset := _rig_offset(_view_zoom)
+	camera.look_at_from_position(_focus+offset,_focus,Vector3.UP)
+	if level.district == "sector07":
+		var reach := offset.length()
+		_atmosphere.fog_depth_begin = reach*.78
+		_atmosphere.fog_depth_end = reach*2.7
+		$Sun.directional_shadow_max_distance = maxf(60.0,reach*2.2)
+
+## North-up RTS rig in the StarCraft II manner: a steep overview that tilts
+## toward the horizon as the player zooms in on a fight.
+func _rig_offset(z: float) -> Vector3:
+	var t := clampf((z - ZOOM_MIN) / (1.0 - ZOOM_MIN), 0.0, 1.0)
+	var pitch := deg_to_rad(lerpf(40.0, 57.0, t*t*(3.0-2.0*t)) + maxf(0.0, z - 1.0)*4.0)
+	return Vector3(0, sin(pitch), cos(pitch)) * RIG_DISTANCE * z
+
+func _zoom_by(factor: float, pointer: Vector2) -> void:
+	var goal := clampf(_zoom * factor, ZOOM_MIN, ZOOM_MAX)
+	if is_equal_approx(goal, _zoom):
+		return
+	_zoom = goal
+	_zoom_anchor = pointer
+	_zoom_ground = _screen_to_plane(pointer)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_MOUSE_EXIT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
@@ -215,12 +325,18 @@ func _camera_input(event: InputEvent) -> bool:
 			_pan = event.pressed
 			return true
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
-			var before: Vector3 = _screen_to_plane(event.position)
-			_zoom = clampf(_zoom * (0.88 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.13636),0.5,1.8)
-			center_view(_focus)
-			center_view(_focus + before - _screen_to_plane(event.position))
+			var step := pow(0.86, maxf(event.factor, 1.0))
+			_zoom_by(step if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0/step, event.position)
 			return true
+	# Trackpads: pinch or two-finger scroll.
+	if event is InputEventMagnifyGesture:
+		_zoom_by(1.0/event.factor, event.position)
+		return true
+	if event is InputEventPanGesture:
+		_zoom_by(exp(event.delta.y*0.06), event.position)
+		return true
 	if _pan and event is InputEventMouseMotion:
+		_zoom_ground = null
 		center_view(_focus + _screen_to_plane(event.position - event.relative) - _screen_to_plane(event.position))
 		return true
 	if event is InputEventKey and event.pressed and event.keycode == KEY_SPACE:
@@ -240,59 +356,61 @@ func _fit_map() -> void:
 	var scale_factor := maxf(1.0, 1.56 * viewport_size.y / viewport_size.x)
 	camera.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(24.0)) * scale_factor))
 
-func _build_terrain() -> void:
+func _build_ground() -> void:
 	var ground := MeshInstance3D.new()
-	ground.mesh = grid_map.terrain.surface()
+	if grid_map.terrain:
+		ground.mesh = grid_map.terrain.surface()
+	else:
+		var mesh := PlaneMesh.new()
+		mesh.size = Vector2(grid_map.grid_size)*grid_map.cell_size
+		ground.mesh = mesh
 	var material := ShaderMaterial.new()
-	material.shader = preload("res://scripts/rts/terrain.gdshader")
-	material.set_shader_parameter("grid_size",Vector2(grid_map.grid_size))
+	if level.district == "sector07":
+		material.shader = preload("res://scripts/art/pavement.gdshader")
+		material.set_shader_parameter("pavement",preload("res://assets/city/sector07.jpg"))
+		material.set_shader_parameter("asphalt",preload("res://assets/city/asphalt.jpg"))
+		material.set_shader_parameter("asphalt_nr",preload("res://assets/city/asphalt_nr.jpg"))
+		material.set_shader_parameter("dust",preload("res://assets/city/dust.jpg"))
+		material.set_shader_parameter("dust_nr",preload("res://assets/city/dust_nr.jpg"))
+		material.set_shader_parameter("stains",preload("res://assets/city/stains.jpg"))
+	else:
+		material.shader = preload("res://scripts/rts/terrain.gdshader")
+		material.set_shader_parameter("grid_size",Vector2(grid_map.grid_size))
+		material.set_shader_parameter("flat_map",grid_map.terrain == null)
 	ground.material_override = material
 	add_child(ground)
 
-func _build_ground() -> void:
-	var ground := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(grid_map.grid_size.x * grid_map.cell_size, 0.25, grid_map.grid_size.y * grid_map.cell_size)
-	ground.mesh = mesh
-	ground.position = Vector3(0.0, -0.18, 0.0)
-	ground.material_override = _material(Color("202a31"), Color("000000"), 0.95)
-	add_child(ground)
-
-func _build_grid_visual() -> void:
-	var material := _material(Color(0.25, 0.48, 0.55, 0.32), Color("07141b"), 0.8)
-	for x in range(grid_map.grid_size.x + 1):
-		var line := MeshInstance3D.new()
-		var mesh := BoxMesh.new()
-		mesh.size = Vector3(0.025, 0.012, grid_map.grid_size.y * grid_map.cell_size)
-		line.mesh = mesh
-		line.position = Vector3(grid_map.map_origin.x + x * grid_map.cell_size, 0.01, 0.0)
-		line.material_override = material
-		add_child(line)
-	for y in range(grid_map.grid_size.y + 1):
-		var line := MeshInstance3D.new()
-		var mesh := BoxMesh.new()
-		mesh.size = Vector3(grid_map.grid_size.x * grid_map.cell_size, 0.012, 0.025)
-		line.mesh = mesh
-		line.position = Vector3(0.0, 0.012, grid_map.map_origin.z + y * grid_map.cell_size)
-		line.material_override = material
-		add_child(line)
-
 func _build_obstacles() -> void:
 	if level.walls.is_empty():
+		return
+	if level.district == "sector07":
+		var city := District.new()
+		city.name = "Sector07"
+		add_child(city)
+		city.build(grid_map,level.walls)
 		return
 	# One draw batch even for large areas painted with the rectangle tool.
 	var blocks := MultiMeshInstance3D.new()
 	var instances := MultiMesh.new()
 	instances.transform_format = MultiMesh.TRANSFORM_3D
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(grid_map.cell_size * 0.9, 1.4, grid_map.cell_size * 0.9)
-	mesh.material = _material(Color("46525b"), Color("11151a"), 0.9)
+	var mesh := CylinderMesh.new()
+	mesh.radial_segments = 6
+	mesh.rings = 0
+	mesh.top_radius = 0.77
+	mesh.bottom_radius = 1.16
+	mesh.height = 1.0
+	mesh.material = _material(Color("354354"), Color("080f16"), 0.94)
 	instances.mesh = mesh
 	instances.instance_count = level.walls.size()
 	var index := 0
 	for cell in level.walls:
 		grid_map.set_walkable(cell, false)
-		instances.set_instance_transform(index, Transform3D(Basis.IDENTITY,grid_map.cell_to_world(cell,0.7)))
+		# Stable fractured basalt silhouettes, independent of drawing order.
+		var seed_value := hash(cell)
+		var height := 0.85 + float(seed_value % 17)*0.07
+		var basis := Basis(Vector3.UP,seed_value % 19 * 0.31)
+		basis = basis.scaled(Vector3(grid_map.cell_size*0.5,height,grid_map.cell_size*0.5))
+		instances.set_instance_transform(index,Transform3D(basis,grid_map.cell_to_world(cell,height*0.5)))
 		index += 1
 	blocks.multimesh = instances
 	add_child(blocks)
@@ -305,12 +423,12 @@ func _build_resource_crystals() -> void:
 		ore.cell = cell
 		ore.remaining = level.mines[cell]
 		grid_map.set_walkable(cell, false)
-		var mesh := PrismMesh.new()
-		mesh.size = Vector3(1.45, 2.4, 1.45)
-		ore.mesh = mesh
 		ore.position = grid_map.cell_to_world(cell, 1.2)
-		ore.rotation_degrees = Vector3(0, 45, 0)
-		ore.material_override = _material(Color("db8043"), Color("ff8417"), 0.32)
+		var crystal := District.piece("Shard")
+		crystal.position.y = -1.2
+		crystal.rotation.y = hash(cell)%57 * 0.11
+		ore.add_child(crystal)
+		District.contact(crystal,3.46,3.46,.028)
 		ore.mined.connect(_on_mined)
 		ore.depleted.connect(_on_depleted)
 		deposits.append(ore)
@@ -321,6 +439,7 @@ func _on_mined(amount: int, faction: StringName) -> void:
 		commander.resources += amount
 		return
 	resources += amount
+	field.mined += amount
 	_update_counts()
 
 func _on_depleted(ore: OreDeposit, faction: StringName) -> void:
@@ -330,6 +449,17 @@ func _on_depleted(ore: OreDeposit, faction: StringName) -> void:
 		_update_status("晶矿已采完")
 
 func _spawn_units() -> void:
+	if not squad.is_empty():
+		var Models := preload("res://scripts/art/operator_model.gd")
+		for i in mini(squad.size(),5):
+			var id := int(squad[i])
+			var role := Models.role_of(id)
+			for profile in ROSTER + [LOGISTICS]:
+				if profile.title == role:
+					var member := _spawn(profile, level.points[i+1], &"player", id)
+					selected_units.append(member)
+					member.set_selected(true)
+		return
 	for i in ROSTER.size():
 		var unit := _spawn(ROSTER[i], level.points[i+1], &"player")
 		selected_units.append(unit)
@@ -354,9 +484,14 @@ func _spawn_enemy_units() -> void:
 	_spawn(RAIDER, level.points[11], &"enemy")
 	_spawn(RAIDER, level.points[12], &"enemy")
 
-func _spawn(profile: OperatorTemplate, cell: Vector2i, faction: StringName) -> RTSCombatUnit:
+func _spawn(profile: OperatorTemplate, cell: Vector2i, faction: StringName, look := 0) -> RTSCombatUnit:
 	var unit := RTSCombatUnit.new()
-	unit.profile = profile
+	if look > 0:
+		unit.set_meta("operator_id", look)
+	var tuned := profile.duplicate() as OperatorTemplate
+	if faction == &"player" and meta:
+		meta.apply_training(tuned)
+	unit.profile = tuned
 	unit.name = profile.title + "_%d" % cell.x
 	unit.faction = faction
 	unit.grid_map = grid_map
@@ -368,7 +503,7 @@ func _spawn(profile: OperatorTemplate, cell: Vector2i, faction: StringName) -> R
 	unit.area_effect.connect(hud.blast)
 	if faction == &"enemy" and grid_map.vision:
 		unit.visible = grid_map.vision.sees(&"player", unit.position, unit.airborne)
-	unit.guard_when_idle = faction == &"player" and enemy_ai_enabled
+	unit.guard_when_idle = faction == &"player" and enemy_ai_enabled and profile != LOGISTICS
 	if faction == &"player":
 		unit.health_changed.connect(_on_player_health_changed)
 		unit.defeated.connect(_on_player_defeated)
@@ -376,67 +511,27 @@ func _spawn(profile: OperatorTemplate, cell: Vector2i, faction: StringName) -> R
 	else:
 		unit.defeated.connect(_on_enemy_defeated)
 		enemy_units.append(unit)
-	var tint := profile.color if faction == &"player" else Color("e34a41")
 	if profile.chassis == OperatorTemplate.Chassis.INFANTRY:
-		unit.model = Node3D.new()
-		unit.add_child(unit.model)
-		_add_unit_model(unit, tint, tint.darkened(0.4))
-	else:
-		var model := IndustrialModels.new()
-		unit.model = model
-		unit.add_child(model)
-		model.position.y = 0 if unit.airborne else -0.65
-		model.vehicle([&"", &"assault", &"tank", &"drone"][profile.chassis], faction == &"enemy")
+		var crew := preload("res://scripts/art/crew.gd").new()
+		unit.model = crew
+		unit.add_child(crew)
+		crew.setup(unit, meta.appearances if meta else {})
+		District.contact(unit,1.51,1.26,-.621)
+	elif profile.chassis in [OperatorTemplate.Chassis.TANK, OperatorTemplate.Chassis.ASSAULT]:
+		var scout := profile.chassis == OperatorTemplate.Chassis.ASSAULT
+		var tank := preload("res://scripts/art/scout_8x8.gd").new() if scout else preload("res://scripts/art/main_tank.gd").new()
+		unit.model = tank
+		unit.add_child(tank)
+		tank.setup(faction == &"enemy")
+		unit.defeated.connect(tank.destroy)
+		District.contact(tank,2.0 if scout else 2.84,3.23 if scout else 4.16,.038)
 	add_child(unit)
+	if unit.airborne:
+		var drone := preload("res://scripts/art/pigeon.gd").new()
+		unit.model = drone
+		unit.add_child(drone)
+		drone.setup(unit)
 	return unit
-
-func _add_unit_model(unit: RTSCombatUnit, body_color: Color, marker_color: Color) -> void:
-	var body := MeshInstance3D.new()
-	var body_mesh := BoxMesh.new()
-	body_mesh.size = Vector3(1.45, 1.5, 1.25) if unit.profile.taunt_radius > 0 else Vector3(1.1, 1.25, 1.1)
-	body.mesh = body_mesh
-	body.material_override = _material(body_color, body_color.darkened(0.75), 0.72)
-	unit.model.add_child(body)
-	var head := MeshInstance3D.new()
-	var head_mesh := SphereMesh.new()
-	head_mesh.radius = 0.42
-	head_mesh.height = 0.72
-	head.mesh = head_mesh
-	head.position.y = 0.82
-	head.material_override = _material(Color("27394c") if unit.faction == &"player" else Color("722d28"), Color("000000"), 0.8)
-	unit.model.add_child(head)
-	var marker := MeshInstance3D.new()
-	var marker_mesh := BoxMesh.new()
-	marker_mesh.size = Vector3(1.3, 0.04, 1.3)
-	marker.mesh = marker_mesh
-	marker.position.y = -0.61
-	marker.material_override = _material(marker_color, marker_color.darkened(0.7), 0.7)
-	unit.model.add_child(marker)
-	var steel := Color("263340")
-	match unit.profile.title:
-		"重装":
-			_part(unit, Vector3(1.7, 1.6, 0.28), Vector3(0, 0.15, -0.8), steel)
-			_part(unit, Vector3(1.6, 0.2, 0.3), Vector3(0, 0.5, -0.82), body_color)
-		"医疗":
-			_part(unit, Vector3(0.8, 0.22, 0.12), Vector3(0, 0.12, 0.56), Color.WHITE)
-			_part(unit, Vector3(0.22, 0.8, 0.12), Vector3(0, 0.12, 0.56), Color.WHITE)
-		"狙击", "特种":
-			var length := 2.0 if unit.profile.title == "狙击" else 1.2
-			_part(unit, Vector3(0.33, 0.4, length), Vector3(0.62, 0.26, -0.45), steel)
-			_part(unit, Vector3(0.2, 0.18, 0.6), Vector3(0.62, 0.54, -0.3), body_color)
-		"术士", "先锋", "近卫":
-			_part(unit, Vector3(0.15, 1.6, 0.15), Vector3(0.72, 0.2, 0), steel)
-			var tip := Vector3(0.46, 0.46, 0.46) if unit.profile.title == "术士" else Vector3(0.26, 0.72, 0.2)
-			_part(unit, tip, Vector3(0.72, 1, 0), body_color)
-
-func _part(unit: RTSCombatUnit, size: Vector3, offset: Vector3, tint: Color) -> void:
-	var part := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	part.mesh = box
-	part.position = offset
-	part.material_override = _material(tint, Color.BLACK, 0.65)
-	unit.model.add_child(part)
 
 func _create_building_preview() -> void:
 	building_preview = MeshInstance3D.new()
@@ -528,8 +623,7 @@ func _input(event: InputEvent) -> void:
 					_update_status("右键攻击敌方" + site.title())
 			elif unit:
 				_set_selected_units([unit])
-			elif ground != null and not active_site:
-				_issue_move(ground)
+			# Left click is reserved for selection. Movement is issued with RMB.
 
 func _unhandled_input(event: InputEvent) -> void:
 	if match_finished:
@@ -544,13 +638,23 @@ func _unhandled_input(event: InputEvent) -> void:
 		_update_building_preview(event.position)
 	if not event is InputEventMouseButton or not event.pressed:
 		return
-	if event.button_index == MOUSE_BUTTON_RIGHT and _mode != &"":
+	if event.button_index == MOUSE_BUTTON_RIGHT and _mode in [&"build", &"gather", &"turrets", &"originium"]:
 		_command_finished("已取消指令")
 		return
 	var world: Variant = _screen_to_ground(event.position)
 	if world == null:
 		return
 	if event.button_index == MOUSE_BUTTON_RIGHT:
+		if _mode == &"attack":
+			var attack_actor := _attack_target_at(event.position)
+			if attack_actor:
+				_issue_attack(attack_actor, true)
+			else:
+				_issue_move(world, true)
+			return
+		if _mode == &"move":
+			_issue_move(world)
+			return
 		if active_site:
 			_site_destination(world)
 			return
@@ -567,10 +671,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_issue_move(world)
 	elif event.button_index == MOUSE_BUTTON_LEFT:
 		match _mode:
+			&"turrets", &"originium":
+				field.cast_at(world)
 			&"build":
 				_place_building(world)
-			&"move":
-				_issue_move(world)
 			&"attack":
 				var actor := _attack_target_at(event.position)
 				if actor:
@@ -601,16 +705,31 @@ func _issue_gather(ore: OreDeposit) -> void:
 		if unit.profile.gather_per_second > 0:
 			eligible = true
 			if unit.command_gather(ore):
-				_command_finished("先锋采集   /   +%d 每秒" % unit.profile.gather_per_second)
+				_command_finished("%s采集   /   +%d 每秒" % [unit.profile.title, unit.profile.gather_per_second])
 				return
-	_command_finished("晶矿周围已被封锁" if eligible else "请先选中先锋")
+	_command_finished("晶矿周围已被封锁" if eligible else "请先选中先锋或后勤")
 
 func _process(delta: float) -> void:
 	var dir := Input.get_vector("ui_left","ui_right","ui_up","ui_down")
 	if dir == Vector2.ZERO and get_window().has_focus() and not _pan and not _selecting and not match_finished:
 		dir = _edge_vector(_edge_pointer,get_viewport().get_visible_rect().size)
+	if not is_equal_approx(_view_zoom, _zoom):
+		_view_zoom = lerpf(_view_zoom, _zoom, 1.0 - exp(-14.0*delta))
+		if absf(_view_zoom - _zoom) < .002:
+			_view_zoom = _zoom
+		center_view(_focus)
+		# Keep the ground point that was under the cursor fixed while zooming.
+		if _zoom_ground != null:
+			var now: Variant = _screen_to_plane(_zoom_anchor)
+			if now != null:
+				center_view(_focus + _zoom_ground - now)
 	if dir != Vector2.ZERO:
-		center_view(_focus + Vector3(dir.x,0,dir.y) * delta * _zoom * 32.0)
+		var across := camera.global_basis.x
+		var toward := across.cross(Vector3.UP)
+		center_view(_focus + (across*dir.x+toward*dir.y) * delta * _view_zoom * 32.0)
+	if field.support:
+		var aiming := _mode in [&"turrets",&"originium"] and not match_finished
+		field.support.aim(_mode,_screen_to_ground(get_viewport().get_mouse_position()) if aiming else null)
 	if _mode == &"build":
 		_update_building_preview(get_viewport().get_mouse_position())
 	if _mode == &"attack":
@@ -631,10 +750,12 @@ func _attack_target_at(pointer: Vector2) -> RTSDamageable:
 	var nearest: RTSDamageable
 	var best := INF
 	for actor in get_children():
-		if not actor is RTSDamageable or not actor.is_alive() or not actor.visible:
+		# Temporary support installations provide sight, but aren't force-attack targets.
+		if not (actor is RTSCombatUnit or actor is RTSFacility) or not actor.is_alive() or not actor.visible:
 			continue
 		var model: Node3D = actor.model
-		for part in model.get_children():
+		var parts := [model.frame] if model is RTSCombatUnit.Pigeon else model.get_children()
+		for part in parts:
 			if not part is MeshInstance3D or not part.visible:
 				continue
 			var bounds: AABB = part.global_transform * part.get_aabb()
@@ -729,36 +850,37 @@ func _issue_move(world: Vector3, aggressive := false) -> void:
 	if not grid_map.is_inside(center):
 		_update_status("请点击地图内的地面")
 		return
-	# Reserve room for unselected stationary allies before assigning formation slots.
-	var reserved: Array[RTSCombatUnit] = []
-	for ally in _all_player_units():
-		if ally not in selected_units and not ally.is_moving():
-			reserved.append(ally)
-	var slots: Array[Vector2i] = []
-	for radius in range(maxi(grid_map.grid_size.x, grid_map.grid_size.y)):
-		for x in range(-radius, radius + 1):
-			for y in range(-radius, radius + 1):
-				if maxi(absi(x), absi(y)) != radius:
-					continue
-				var cell := center + Vector2i(x, y)
-				if grid_map.is_walkable(cell) and not grid_map.is_occupied(cell):
-					slots.append(cell)
-		if slots.size() >= selected_units.size() + reserved.size() * 4:
-			break
-	var sent := 0
-	for unit in selected_units:
-		for cell in slots:
-			var goal := grid_map.cell_to_world(cell)
-			if reserved.any(func(ally): return ally.airborne == unit.airborne and ally.flat_distance(goal) < ally.radius() + unit.radius()):
-				continue
-			if unit.command_move(goal, aggressive):
-				sent += 1
-				slots.erase(cell)
-				break
+	var frame := Engine.get_physics_frames()
+	var order := RTSCombatUnit.Order.ADVANCE if aggressive else RTSCombatUnit.Order.MOVE
+	# Ignore small hand jitter only during a burst of repeated squad commands.
+	if selected_units.size() > 1 and _last_group == selected_units and aggressive == _last_aggressive \
+			and _last_revision == grid_map.revision and frame-_last_command_frame <= 10 \
+			and _last_center.distance_squared_to(world) < 0.81 \
+			and selected_units.all(func(u): return u.order == order or (u.order == RTSCombatUnit.Order.IDLE and u.flat_distance(u.destination) < 0.15)):
+		_last_command_frame = frame
+		_command_finished("已下达攻击移动" if aggressive else "已下达移动指令")
+		return
+	var slots := RTSFormation.arrange(selected_units,world,_all_player_units())
+	var accepted := PackedVector3Array()
+	for unit: RTSCombatUnit in slots:
+		if unit.command_move(slots[unit],aggressive):
+			accepted.append(unit.destination)
+	var sent := accepted.size()
+	_last_group.clear()
+	if sent == selected_units.size():
+		_last_group.assign(selected_units)
+	_last_command_frame = frame
+	_last_center = world
+	_last_aggressive = aggressive
+	_last_revision = grid_map.revision
 	if sent == 0:
 		_update_status("无法到达该区域")
 		return
-	_command_finished("已下达攻击移动" if aggressive else "已下达移动指令")
+	hud.show_destinations(accepted,aggressive)
+	if sent < selected_units.size():
+		_command_finished("%d / %d 个单位可达" % [sent,selected_units.size()])
+	else:
+		_command_finished("已下达攻击移动" if aggressive else "已下达移动指令")
 
 func _new_site(blueprint: RTSBuildingDefinition, faction: StringName = &"player") -> RTSFacility:
 	var site := RTSFacility.new()
@@ -767,6 +889,9 @@ func _new_site(blueprint: RTSBuildingDefinition, faction: StringName = &"player"
 	if faction == &"enemy":
 		site.definition = blueprint.duplicate()
 		site.definition.accent = Color("ff5545")
+	elif meta and meta.rank_of("armor") > 0:
+		site.definition = blueprint.duplicate()
+		site.definition.max_health += 50*meta.rank_of("armor")
 	site.grid_map = grid_map
 	site.defeated.connect(_on_site_destroyed)
 	add_child(site)
@@ -807,6 +932,12 @@ func _site_at(pointer: Vector2, ground: Variant) -> RTSFacility:
 			continue
 		if not site.mobile and ground != null and site.footprint().has_point(grid_map.world_to_cell(ground)):
 			return site
+		if site.mobile and site.model:
+			var hull := site.model.get_node_or_null("Landship") as MeshInstance3D
+			if hull:
+				var bounds: AABB = hull.global_transform * hull.get_aabb()
+				if bounds.intersects_ray(camera.project_ray_origin(pointer),camera.project_ray_normal(pointer)) != null:
+					return site
 		var center := camera.unproject_position(site.global_position + Vector3.UP)
 		if center.distance_to(pointer) < 27:
 			return site
@@ -825,7 +956,7 @@ func _select_site(site: RTSFacility) -> void:
 	if site.mobile:
 		_command_finished("按 D 原地展开基地")
 	elif site == headquarters:
-		_command_finished("数字键 1 – 3 快速选择")
+		_command_finished("数字键 1 – 8 快速选择")
 	else:
 		_command_finished("点击生产   /   右键设置集结点")
 
@@ -841,7 +972,7 @@ func _site_destination(world: Vector3) -> void:
 		active_site.move_to(world)
 		_update_status("停车后按 D 展开")
 	elif active_site != headquarters:
-		active_site.rally = cell
+		active_site.rally_point = world
 		_update_status("已设置出厂集结点")
 
 func _facility_action(action: StringName, index: int) -> void:
@@ -870,31 +1001,65 @@ func _facility_action(action: StringName, index: int) -> void:
 					_update_status("%s   /   左键放置，右键取消" % plan.display_name)
 			elif index < active_site.definition.products.size():
 				var product := active_site.definition.products[index]
-				if resources < product.cost:
-					_update_status("资源不足")
-				elif grid_map.population(&"player") + product.population > grid_map.player_limit:
+				if lungmen_coins < product.cost:
+					_update_status("龙门币不足   /   需要 %d" % product.cost)
+				elif grid_map.population(&"player") + product.population > _operator_capacity():
 					_update_status("人口不足   /   需要 %d 人口" % product.population)
 				elif active_site.enqueue(product):
-					resources -= product.cost
+					lungmen_coins -= product.cost
 					_update_counts()
-					_update_status("%s 入队   /   右键设置集结点" % product.title)
+					_update_status("%s 入队   /   消耗 %d 龙门币" % [product.title, product.cost])
 				else:
 					_update_status("生产队列已满")
+		&"convert":
+			if active_site.definition.category != &"trade":
+				return
+			var ore_cost := maxi(active_site.definition.originium_conversion_rate, 10)
+			var coin_gain := maxi(active_site.definition.lmd_conversion_rate, 50) * active_site.level
+			if resources < ore_cost:
+				_update_status("原石不足   /   需要 %d" % ore_cost)
+			else:
+				resources -= ore_cost
+				lungmen_coins += coin_gain
+				_update_counts()
+				_update_status("贸易完成   /   原石 -%d   龙门币 +%d" % [ore_cost, coin_gain])
+		&"manufacture":
+			if active_site.definition.category != &"manufactory":
+				return
+			var coin_cost := maxi(active_site.definition.lmd_conversion_rate, 20)
+			var research_gain := maxi(active_site.definition.research_bonus, 1) * active_site.level
+			if lungmen_coins < coin_cost:
+				_update_status("龙门币不足   /   需要 %d" % coin_cost)
+			else:
+				lungmen_coins -= coin_cost
+				research_points += research_gain
+				_update_counts()
+				_update_status("制造完成   /   研发点 +%d" % research_gain)
+		&"upgrade":
+			var upgrade_cost := 60 * active_site.level
+			if active_site.level >= active_site.definition.max_level:
+				_update_status("设施已达到最高等级")
+			elif lungmen_coins < upgrade_cost:
+				_update_status("升级需要 %d 龙门币" % upgrade_cost)
+			elif active_site.upgrade():
+				lungmen_coins -= upgrade_cost
+				_update_counts()
+				_update_status("%s 升级至 Lv.%d" % [active_site.title(), active_site.level])
 		&"refund":
 			var refund := active_site.cancel_last()
 			if refund > 0:
-				resources += refund
+				lungmen_coins += refund
 				_update_counts()
-				_update_status("已撤销末单   /   +%d" % refund)
+				_update_status("已撤销末单   /   龙门币 +%d" % refund)
 
 func _toggle_base() -> void:
 	if headquarters.mobile:
-		var anchor := grid_map.world_to_cell(headquarters.position) - Vector2i.ONE
+		var anchor := grid_map.world_to_cell(headquarters.position) - Vector2i(2, 2)
 		if headquarters.is_moving():
 			_update_status("行驶中，请先停车或等待到达")
 			return
 		if not RTSFacility.can_build(grid_map, anchor, BASE) or not headquarters.deploy(anchor):
-			_update_status("无法展开，请移到 3 × 3 空地")
+			_update_status("无法展开，请移到 4 × 4 空地")
 			return
 		placed_buildings += 1
 	else:
@@ -945,12 +1110,19 @@ func _physics_process(delta: float) -> void:
 			_update_counts()
 		var players := _all_player_units()
 		var defeated := players.is_empty() and not headquarters and placed_buildings == 0
-		var won := enemy_sites == 0 and enemy_units.is_empty()
+		var won := not defeated and field.won(delta,players,enemy_sites == 0 and enemy_units.is_empty())
 		match_finished = won or defeated
 		if not match_finished:
 			commander.update(delta, headquarters, players)
 		hud.show_intel(commander, enemy_sites, won, defeated)
+		if mission >= 0:
+			hud._objective.text = ("任务完成" if won else "作战失败") if match_finished else meta.Campaign.TITLES[mission]
 		if match_finished:
+			if not _reward_claimed and meta:
+				_reward_claimed = true
+				var reward: Dictionary = meta.complete_battle(won, enemy_defeated_total, mission)
+				hud.show_battle_result(reward, won)
+				if meta.save_error: hud.show_meta_feedback(meta.save_error)
 			_cancel_drag()
 			_command_finished("战斗结束   /   按 R 重开")
 			for actor in get_children():
@@ -961,7 +1133,8 @@ func _physics_process(delta: float) -> void:
 			hud.mouse_filter = Control.MOUSE_FILTER_STOP
 			return
 	for site in facilities:
-		if not site.advance(delta):
+		# A packed landship keeps its queue but cannot release anyone until it deploys again.
+		if site.mobile or not site.advance(delta):
 			continue
 		var taken := {}
 		for unit: RTSCombatUnit in get_tree().get_nodes_in_group(&"combat_units"):
@@ -976,7 +1149,7 @@ func _physics_process(delta: float) -> void:
 		if site.faction == &"enemy":
 			_update_counts()
 		if grid_map.is_inside(site.rally):
-			unit.command_move(grid_map.cell_to_world(site.rally))
+			unit.command_move(site.rally_point)
 		if active_site == site:
 			_update_status("%s 已出厂   /   右键设置集结点" % product.title)
 
@@ -984,6 +1157,7 @@ func _on_enemy_defeated(unit: RTSCombatUnit) -> void:
 	if commander:
 		commander.forget(unit)
 		enemy_units.erase(unit)
+	enemy_defeated_total += 1
 	resources += 15
 	_update_counts()
 	if _mode == &"" and not active_site:
@@ -1001,12 +1175,19 @@ func _on_player_defeated(unit: RTSCombatUnit) -> void:
 	elif _mode == &"" and not active_site:
 		_update_status("己方%s已阵亡" % unit.profile.title)
 
+func _operator_capacity() -> int:
+	var capacity := 12
+	for site in facilities:
+		if site.faction == &"player" and site.definition.category == &"dormitory":
+			capacity += site.definition.operator_capacity * site.level
+	return mini(capacity, grid_map.player_limit)
+
 func _update_counts() -> void:
 	var visible_enemies := 0
 	for enemy in enemy_units:
 		if is_instance_valid(enemy) and enemy.is_alive() and enemy.visible:
 			visible_enemies += 1
-	hud.set_counts(resources, placed_buildings, visible_enemies, grid_map.population(&"player"), grid_map.player_limit)
+	hud.set_counts(resources, lungmen_coins, research_points, placed_buildings, visible_enemies, grid_map.population(&"player"), _operator_capacity())
 
 func _living_enemy_count() -> int:
 	var count := 0
@@ -1034,11 +1215,26 @@ func _screen_to_plane(screen_position: Vector2):
 func _update_status(message: String) -> void:
 	var hint := DEFAULT_HINT
 	match _mode:
-		&"move": hint = "左键点击地面   /   右键取消"
+		&"move": hint = "右键点击地面移动   /   左键继续选择"
 		&"attack": hint = "点空地推进，点己方会造成伤害"
 		&"gather": hint = "点橙色晶矿   /   右键取消"
 		&"build": hint = "左键放置   /   右键取消"
+		&"turrets", &"originium": hint = "左键确认落点   /   右键或 Esc 取消"
 	hud.set_status(_mode, message, hint)
+
+func _meta_action(action: StringName) -> void:
+	if action == &"bridge":
+		field.return_home("map" if mission >= 0 else "home")
+		return
+	if action == &"crew":
+		field.return_home("crew")
+		return
+	if not meta or selected_units.is_empty():
+		_update_status("请先选择一名干员")
+		return
+	var title := selected_units[0].profile.title
+	var success: bool = meta.upgrade_operator(title) if action == &"operator" else meta.upgrade_operator_skill(title)
+	hud.show_meta_feedback("%s %s" % [title, "升级完成" if success else "材料不足"])
 
 func _update_selection_box(pointer: Vector2) -> void:
 	var rect := Rect2(_selection_start, pointer - _selection_start).abs()

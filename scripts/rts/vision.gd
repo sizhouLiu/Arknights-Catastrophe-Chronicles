@@ -10,7 +10,7 @@ var _history: Image
 var _texture: ImageTexture
 const SCALE := 3
 
-func setup(grid: RTSGridMap) -> void:
+func setup(grid: RTSGridMap, city := false) -> void:
 	_grid = grid
 	grid.vision = self
 	if grid.terrain:
@@ -25,16 +25,18 @@ func setup(grid: RTSGridMap) -> void:
 	cast_shadow = SHADOW_CASTING_SETTING_OFF
 	_mask = Image.create_empty(grid.grid_size.x * SCALE, grid.grid_size.y * SCALE, false, Image.FORMAT_RGBA8)
 	_history = _mask.duplicate()
-	_history.fill(Color("061122dc"))
+	_history.fill(Color("14171c7e") if city else Color("061122dc"))
 	if grid.terrain:
 		# Keep the contour legible even before the plateau is scouted.
 		for cell in grid.terrain.highlands:
-			_history.fill_rect(Rect2i(cell*SCALE,Vector2i.ONE*SCALE),Color("061122cb"))
+			_history.fill_rect(Rect2i(cell*SCALE,Vector2i.ONE*SCALE),Color("15181d6c") if city else Color("061122cb"))
 	_texture = ImageTexture.create_from_image(_history)
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_texture = _texture
+	if city:
+		mat.albedo_color = Color(1,1,1,.75)
 	material_override = mat
 
 ## Cache contiguous low ground per row so low observers never clear raised pixels.

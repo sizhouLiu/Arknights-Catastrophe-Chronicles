@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="RTSBuildingDefinition" load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/rts/building_definition.gd" id="1"]
+[ext_resource type="Resource" path="res://data/operators/elite_guard.tres" id="guard"]
+[ext_resource type="Resource" path="res://data/operators/elite_sniper.tres" id="sniper"]
+[ext_resource type="Resource" path="res://data/operators/elite_medic.tres" id="medic"]
+
+[resource]
+script = ExtResource("1")
+building_id = &"recruitment_center"
+display_name = "招募中心"
+footprint = Vector2i(3, 2)
+max_health = 500
+cost = 55
+accent = Color(0.78, 0.6, 1, 1)
+category = &"recruitment"
+elite_recruitment = true
+products = [ExtResource("guard"), ExtResource("sniper"), ExtResource("medic")]

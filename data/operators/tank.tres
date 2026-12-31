@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-title = "坦克"
+title = "主战坦克"
 specialty = "重炮火力"
 color = Color(0.98, 0.64, 0.19, 1)
 max_hp = 520

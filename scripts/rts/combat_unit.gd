@@ -5,6 +5,8 @@ signal action_effect(start: Vector3, end: Vector3, color: Color)
 signal gathering_failed
 signal area_effect(center: Vector3, radius: float, color: Color)
 
+const Pigeon := preload("res://scripts/art/pigeon.gd")
+const MainTank := preload("res://scripts/art/main_tank.gd")
 const Skill := OperatorTemplate.Skill
 const REGEN_DELAY := 5.0
 var sp := 0.0
@@ -28,8 +30,6 @@ func _process(delta: float) -> void:
 	if profile.chassis == OperatorTemplate.Chassis.INFANTRY:
 		model.rotation.x = 0.18 * progress - 0.28 * _follow_through
 		model.position.z = -0.26 * _follow_through if attack_range < 3 else 0.10 * _follow_through
-	else:
-		model.position.z = 0.18 * _follow_through
 
 enum Order { IDLE, MOVE, ADVANCE, FOCUS, GATHER }
 const Effect := OperatorTemplate.Effect
@@ -70,16 +70,17 @@ func _ready() -> void:
 	super._ready()
 	add_to_group(&"combat_units")
 	_selection_marker = MeshInstance3D.new()
-	var ring := CylinderMesh.new()
-	ring.top_radius = radius() + 0.16
-	ring.bottom_radius = ring.top_radius
-	ring.height = 0.035
+	var ring := TorusMesh.new()
+	ring.inner_radius = radius()+0.08
+	ring.outer_radius = radius()+0.16
+	ring.rings = 32
+	ring.ring_segments = 6
 	_selection_marker.mesh = ring
 	_selection_marker.position.y = -0.57
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color("f0c75e")
+	material.albedo_color = Color("62edcb")
 	material.emission_enabled = true
-	material.emission = Color("f0a12d")
+	material.emission = Color("37e5c7")
 	material.emission_energy_multiplier = 0.8
 	_selection_marker.material_override = material
 	_selection_marker.visible = false
@@ -105,14 +106,14 @@ func _clear_order() -> void:
 func command_move(goal: Vector3, aggressive := false) -> bool:
 	var next_order := Order.ADVANCE if aggressive else Order.MOVE
 	# During attack-move the active path may point at an enemy, not the order goal.
-	if order == next_order and grid_map.world_to_cell(destination) == grid_map.world_to_cell(goal):
+	if order == next_order and Vector2(destination.x-goal.x,destination.z-goal.z).length_squared() < 0.0001:
 		return true
 	# Only replace the current order once the formation slot is reachable.
 	if not move_to(goal):
 		return false
 	_clear_order()
 	order = next_order
-	destination = goal
+	destination = _move_goal
 	return true
 
 func set_target(actor: RTSDamageable, force_friendly := false) -> bool:
@@ -238,7 +239,12 @@ func _interrupt() -> void:
 	windup_left = 0.0
 
 func _ready_to_fire(actor: RTSDamageable, delta: float) -> bool:
-	var aligned := _face(actor.aim_point(global_position), delta)
+	var point := actor.aim_point(global_position)
+	var aligned: bool
+	if model is MainTank:
+		aligned = model.aim(point,deg_to_rad(profile.turn_degrees)*delta,actor.airborne)
+	else:
+		aligned = _face(point,delta)
 	if _attack_timer > 0 or not aligned:
 		_interrupt()
 		return false
@@ -272,7 +278,16 @@ func _strike(victim: RTSDamageable, delta: float) -> void:
 		victim._slow_timer = profile.slow_seconds
 	if victim.faction == faction:
 		tint = Color("ff5948")
-	action_effect.emit(global_position, aim, tint)
+	if model is MainTank:
+		if is_visible_in_tree() and visible_to(&"player"):
+			model.fire()
+			for muzzle in model.active_muzzles():
+				action_effect.emit(muzzle.global_position, aim, tint)
+	elif model is Pigeon:
+		if is_visible_in_tree() and visible_to(&"player"):
+			action_effect.emit(model.fire(aim),aim,tint)
+	else:
+		action_effect.emit(global_position, aim, tint)
 	var power := attack_damage * (1.6 if _active(Skill.STRIKE) else 1.0)
 	var penetration := profile.armor_penetration if profile else 0
 	victim.take_damage(power, effect, penetration)
@@ -412,6 +427,7 @@ func _steer(desired: Vector3, delta: float) -> Vector3:
 					obstacles.append(grid_map.world_to_cell(unit.global_position))
 			var route := grid_map.detour(global_position, _destination_cell, obstacles)
 			if not route.is_empty():
+				route.append(_move_goal)
 				_path = route
 				_path_index = 0
 				var offset := route[0] - global_position
@@ -423,6 +439,9 @@ func _steer(desired: Vector3, delta: float) -> Vector3:
 	if not _preparing and not (_medic() and _attack_timer <= 0 and _turning_to_patient):
 		var aligned := _face(global_position + steer, delta)
 		if not aligned and profile and profile.chassis in [OperatorTemplate.Chassis.TANK, OperatorTemplate.Chassis.ASSAULT]:
+			# A pivot is intentional. Avoid rerouting the vehicle back to a tile center.
+			_last_distance = INF
+			_progress_check = 0.32
 			return Vector3.ZERO
 	return steer
 
@@ -498,7 +517,7 @@ func set_selected(value: bool) -> void:
 func take_damage(amount: float, effect := Effect.PHYSICAL, penetration := 0) -> void:
 	if not is_alive() or amount <= 0:
 		return
-	if profile:
+	if profile and effect != Effect.TRUE_DAMAGE:
 		if effect == Effect.ARTS:
 			amount *= 1.0 - profile.resistance / 100.0
 		else:

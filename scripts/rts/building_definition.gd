@@ -10,3 +10,15 @@ extends Resource
 @export var cost: int = 0
 @export var accent: Color = Color.WHITE
 @export var products: Array[OperatorTemplate] = []
+
+## Facilities use this lightweight category to expose their RTS action panel.
+## It deliberately stays data-driven so a game-jam level can add a new facility
+## without changing the placement code.
+@export var category: StringName = &"production"
+@export_range(1, 3) var max_level := 3
+@export var power_output := 0
+@export var operator_capacity := 0
+@export var originium_conversion_rate := 0
+@export var lmd_conversion_rate := 0
+@export var research_bonus := 0
+@export var elite_recruitment := false

@@ -2,8 +2,9 @@ class_name RTSLevel
 extends RefCounted
 
 ## Editor documents and fresh matches use independent copies of this layout.
-const DEFAULT := "灰脊矿区"
+const DEFAULT := "切尔诺伯格·第七区"
 const CLASSIC := "前哨演练"
+const BUILT_INS := [DEFAULT, "碎岩盆地", "灰脊矿区", CLASSIC]
 const BUNDLED := "res://data/maps"
 const KEYS := ["hq", "vanguard", "guard", "defender", "sniper", "caster", "medic", "specialist",
 	"barracks", "factory", "worker", "raider_1", "raider_2"]
@@ -13,6 +14,7 @@ const FACILITIES := [preload("res://data/buildings/barracks.tres"), preload("res
 const SIDES := [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]
 
 var title := ""
+var district := ""
 var size := Vector2i(48,36)
 var highlands: Dictionary[Vector2i, bool] = {}
 # A cardinal edge has a unique doubled midpoint (a + b). Store its uphill end.
@@ -38,6 +40,7 @@ func copy() -> RTSLevel:
 	var result := RTSLevel.new()
 	result.size = size
 	result.title = title
+	result.district = district
 	result.highlands.assign(highlands)
 	result.ramps.assign(ramps)
 	result.walls.assign(walls)
@@ -75,7 +78,9 @@ func prune_ramps() -> void:
 
 func footprint(index: int, anchor: Vector2i) -> Rect2i:
 	if index == 0:
-		return Rect2i(anchor - Vector2i.ONE, Vector2i(3,3))
+		# The HQ marker is its centre cell. Four cells require a symmetric
+		# two-cell offset so deploy and map validation agree.
+		return Rect2i(anchor - Vector2i(2,2), Vector2i(4,4))
 	if index in [8,9]:
 		return Rect2i(anchor, FACILITIES[index-8].footprint)
 	return Rect2i(anchor, Vector2i.ONE)
@@ -146,6 +151,8 @@ func _has_exit(rect: Rect2i, seen: Dictionary) -> bool:
 
 func encode() -> Dictionary:
 	var result := {"version":1, "size":[size.x,size.y], "walls":[], "mines":[], "highlands":[], "ramps":[], "starts":{}}
+	if not district.is_empty():
+		result.district = district
 	for edge in ramps:
 		var top := ramps[edge]
 		var bottom := edge-top
@@ -175,6 +182,8 @@ static func decode(raw: Variant) -> RTSLevel:
 		return null
 	var result := RTSLevel.new()
 	result.size = Vector2i(raw.size[0], raw.size[1])
+	if raw.get("district") == "sector07" and result.size == Vector2i(96,72):
+		result.district = "sector07"
 	if result.size.x < 24 or result.size.y < 18 or result.size.x > 96 or result.size.y > 72:
 		return null
 	var bounds := Rect2i(Vector2i.ZERO, result.size)
@@ -232,7 +241,7 @@ static func read(path: String) -> RTSLevel:
 	return result
 
 func save(folder: String, filename: String) -> Error:
-	if not filename.is_valid_filename() or filename.begins_with(".") or filename in [DEFAULT,CLASSIC]:
+	if not filename.is_valid_filename() or filename.begins_with(".") or filename in BUILT_INS:
 		return ERR_INVALID_PARAMETER
 	var directory := ProjectSettings.globalize_path(folder)
 	var err := DirAccess.make_dir_recursive_absolute(directory)
